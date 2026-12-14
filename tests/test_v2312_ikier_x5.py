@@ -71,7 +71,7 @@ for lingua in ("en", "es", "fr", "pt", "de"):
         mancano.append(lingua)
 check("10 la nota è tradotta nelle cinque lingue", not mancano, mancano)
 sito = open(os.path.join(ROOT, "docs", "index.html"), encoding="utf-8").read()
-check("11 il sito lo elenca", "<b>iKier</b><span>X5 Pro 5W</span>" in sito)
+check("11 il sito lo elenca", "<b>iKier</b><span>X5 Pro 5W" in sito)  # 0.23.17: nella riga c'è anche la K1 Pro Max
 vero = machines.CATALOG
 machines.CATALOG = type(vero)(c for c in vero if c[0] != IK)
 try:

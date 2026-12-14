@@ -142,6 +142,10 @@ class LayerStats:
 # riesce a mandarne in un secondo, la scheda svuota la coda e la testa va a scatti (segnalato a 10000 mm/min con il
 # dithering). La stima è prudente ma semplice: byte al secondo della porta (10 bit per byte, il 90% utile, meno i
 # rapporti di stato) diviso i byte di un comando, per la lunghezza dei comandi nelle righe più fitte della foto.
+# 0.23.17 (Luca, 12/12/2026): sulla K40 (scheda M2 Nano) le linee oltre i 50 mm/s possono non partire: la testa resta
+# ferma con il laser acceso per tutto il lavoro e poi perde la posizione. Il riempimento regge velocità più alte (lì
+# la scheda fa la sua rampa a ogni riga). Prove di Evo sulla K40 vera a 10 e 30 mm/s; Luca: a 20 mm/s le linee partono.
+K40_LINE_WARN = 3000.0  # mm/min (50 mm/s)
 K40_GRAY_DITHER = "stucki"  # 0.23.3: retino usato da solo al posto della scala di grigi sulla K40
 STREAM_BYTES = 13  # byte di un comando tipico di una foto a toni di grigio («X118.3 S512.5» + a capo)
 STREAM_BYTES_DOTS = 10  # con il dithering la potenza è una sola: comandi più corti («X118.3 S0»)
@@ -1250,6 +1254,14 @@ def _generate(doc: Document, profile, opts: JobOptions = None) -> GcodeJob:
             job.warnings.append(tr("{0}: su questa macchina la scala di grigi non si può fare (la potenza non cambia "
                                    "da programma): la foto si incide con il retino {1}", ", ".join(grays),
                                    DITHER_LABELS.get(K40_GRAY_DITHER, K40_GRAY_DITHER)))
+    if getattr(profile, "k40_board", ""):
+        for cs in layers:
+            v = cs.speed if cs.mode == "line" else (cs.outline_settings().speed if cs.outline_on() else 0.0)
+            if v > K40_LINE_WARN:
+                job.warnings.append(tr("{0}: linee a {1:g} mm/min ({2:.0f} mm/s). Sulla K40 sopra i 50 mm/s la testa "
+                                       "può restare ferma con il laser acceso: abbassa la velocità delle linee (per "
+                                       "provare, 20 mm/s = 1200 mm/min). Se succede, premi subito Stop.",
+                                       cs.label(), v, v / 60.0))
     title = opts.name or doc.name
     w.raw(f"; FreeLaserCut — {title}")
     w.raw(f"; macchina: {profile.name} · {profile.bed_x:g}×{profile.bed_y:g} mm · S max {profile.s_max:g}")

@@ -11,7 +11,8 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QProgressBar,
-                               QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+                               QPushButton, QSpinBox, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from .. import contaore, costi, diag as _diag, raffreddamento
 from ..i18n import language, tr
@@ -40,6 +41,33 @@ def _spin(lo, hi, dec=2, suff="", step=None):
     return w
 
 
+class Auto(QWidget):
+    """0.23.17: il segno accanto a un campo che il programma riempie da solo. «auto» (o «stimato») finché lo segue il
+    programma; scritto a mano, compare ↺ che lo riporta al valore calcolato."""
+
+    def __init__(self, campo, testo, torna):
+        super().__init__()
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(4)
+        h.addWidget(campo, 1)
+        self.segno = QLabel(testo)
+        self.segno.setObjectName("hint")
+        self.segno.setToolTip(tr("Calcolato dal programma: scrivici sopra per metterlo a mano"))
+        self.indietro = QToolButton()
+        self.indietro.setText("↺")
+        self.indietro.setAutoRaise(True)
+        self.indietro.setToolTip(tr("Torna al valore calcolato dal programma"))
+        self.indietro.clicked.connect(lambda *_: torna())
+        h.addWidget(self.segno)
+        h.addWidget(self.indietro)
+        self.mostra(True, False)
+
+    def mostra(self, auto, si_puo):
+        self.segno.setVisible(auto and si_puo)
+        self.indietro.setVisible(not auto and si_puo)
+
+
 def _ispin(lo, hi, suff=""):
     w = QSpinBox()
     w.setRange(lo, hi)
@@ -60,6 +88,12 @@ class CostiDialog(QDialog):
         self.pause_n = 0
         self.righe = 0  # righe del lavoro preparato qui (per riconoscere l'ultimo lavoro finito, riesame 3, 2b)
         self.ris = None
+        # 0.23.17 (proposta E): pezzi e watt li propone il programma, finché non li scrivi tu
+        self.pezzi_auto = True
+        self.watt_auto = True
+        self.conto = None  # costi.pezzi(...) dell'ultimo disegno letto
+        self._contorni = []  # contorni (punti) dei livelli di taglio, per «Mostra i pezzi»
+        self._overlay = None
         self.setWindowTitle(tr("Costi e preventivo del lavoro"))
         self.setMinimumWidth(820)
         v = QVBoxLayout(self)
@@ -67,6 +101,16 @@ class CostiDialog(QDialog):
         self.tempi.setWordWrap(True)
         self.tempi.setObjectName("hint")
         v.addWidget(self.tempi)
+        lr = QHBoxLayout()
+        self.letto = QLabel("")
+        self.letto.setWordWrap(True)
+        self.letto.setObjectName("hint")
+        self.b_mostra = QPushButton(tr("Mostra i pezzi"))
+        self.b_mostra.setToolTip(tr("Accende per qualche secondo sul piano i contorni contati come pezzi"))
+        self.b_mostra.clicked.connect(lambda *_: self.mostra_pezzi())
+        lr.addWidget(self.letto, 1)
+        lr.addWidget(self.b_mostra)
+        v.addLayout(lr)
         top = QHBoxLayout()
         v.addLayout(top, 1)
         # ---------------------------------------------------------------- a sinistra: che cosa si fa
@@ -78,7 +122,8 @@ class CostiDialog(QDialog):
         self.pl = _ispin(*costi.PREVENTIVO["pezzi_lavoro"][:2])
         self.pl.setToolTip(tr("Quanti pezzi escono da un solo lavoro (per esempio 6 portachiavi sullo stesso piano): "
                               "il lavoro si ripete finché la quantità è fatta"))
-        sx.addRow(tr("Pezzi in un lavoro"), self.pl)
+        self.pl_auto = Auto(self.pl, tr("auto"), lambda: self.torna_auto("pezzi"))
+        sx.addRow(tr("Pezzi in un lavoro"), self.pl_auto)
         self.mat = QComboBox()
         self.mat.setEditable(True)
         self.mat.setInsertPolicy(QComboBox.NoInsert)
@@ -106,7 +151,7 @@ class CostiDialog(QDialog):
         h.addWidget(self.area)
         sx.addRow(tr("Superficie"), h)
         self.sfrido = _spin(*costi.PREVENTIVO["sfrido"][:2], dec=1, suff=" %")
-        self.sfrido.setToolTip(tr("Materiale che si butta (ritagli, prove): si aggiunge alla superficie"))
+        self.sfrido.setToolTip(tr("Prove e pezzi buttati (il materiale fra i pezzi è già contato nella superficie)"))
         sx.addRow(tr("Sfrido"), self.sfrido)
         self.prep = _spin(*costi.PREVENTIVO["preparazione_min"][:2], dec=0, suff=tr(" min per l'ordine"))
         self.prep.setToolTip(tr("Disegno, prove, messa a punto: una volta sola per tutto l'ordine"))
@@ -180,7 +225,8 @@ class CostiDialog(QDialog):
         self.watt.setToolTip(tr("Potenza presa dalla corrente con aria, aspiratore e refrigeratore accesi: dalla "
                                 "targhetta o con un misuratore da presa. È una stima per eccesso: a laser spento la "
                                 "macchina consuma meno."))
-        fm.addRow(tr("Watt alla presa"), self.watt)
+        self.watt_mark = Auto(self.watt, tr("stimato"), lambda: self.torna_auto("watt"))
+        fm.addRow(tr("Watt alla presa"), self.watt_mark)
         self.s_prezzo = _spin(*costi.MACCHINA["sorgente_prezzo"][:2])
         self.s_prezzo.setToolTip(tr("Prezzo di un tubo o di un modulo laser nuovo"))
         fm.addRow(tr("Prezzo della sorgente laser"), self.s_prezzo)
@@ -257,6 +303,9 @@ class CostiDialog(QDialog):
                   self.sconto, self.ricarico, self.orario, self.watt, self.s_prezzo, self.s_ore, self.kwh,
                   self.tariffa, self.iva):
             w.valueChanged.connect(self._cambiato)
+        # scritti a mano: da qui il programma non li cambia più (invariante 1 della proposta E)
+        self.pl.valueChanged.connect(lambda *_: self._a_mano("pezzi"))
+        self.watt.valueChanged.connect(lambda *_: self._a_mano("watt"))
         for w in (self.unita, self.sup, self.arr):
             w.currentIndexChanged.connect(self._cambiato)
         self.valuta.textChanged.connect(self._cambiato)
@@ -285,6 +334,7 @@ class CostiDialog(QDialog):
             m, g = self.arch.macchina(self.key), self.arch.generali
             self.q.setValue(p["quantita"])
             self.pl.setValue(p["pezzi_lavoro"])
+            self.pezzi_auto, self.watt_auto = p["pezzi_auto"], m["watt_auto"]
             self.mat.clear()
             self.mat.addItems(self.arch.nomi_materiali())
             self.mat.setEditText(p["materiale"])
@@ -308,9 +358,47 @@ class CostiDialog(QDialog):
             self.iva.setValue(g["iva"])
             self.arr.setCurrentIndex(max(0, self.arr.findData(g["arrotonda"])))
             self.valuta.setText(g["valuta"])
+            self._metti_auto()
         finally:
             self._carico = False
         self.aggiorna()
+
+    # ---------------------------------------------------------------- automatici (0.23.17)
+    def watt_stima(self):
+        return costi.watt_stimati(self.win.profile)
+
+    def _metti_auto(self):
+        """I campi automatici prendono il valore calcolato (senza contare come modifica a mano)."""
+        old, self._carico = self._carico, True
+        try:
+            if self.pezzi_auto and self.conto is not None and self.conto.get("n"):
+                self.pl.setValue(int(self.conto["n"]))
+            if self.watt_auto:
+                self.watt.setValue(self.watt_stima() or 0.0)
+        finally:
+            self._carico = old
+        self.pl_auto.mostra(self.pezzi_auto, self.conto is not None and bool(self.conto.get("n")))
+        self.watt_mark.mostra(self.watt_auto, self.watt_stima() is not None)
+
+    def _a_mano(self, quale):
+        if self._carico:
+            return
+        if quale == "pezzi" and self.pezzi_auto:
+            self.pezzi_auto = False
+            self._cambiato()
+        elif quale == "watt" and self.watt_auto:
+            self.watt_auto = False
+            self._salva_t.start()
+        self._metti_auto()
+
+    def torna_auto(self, quale):
+        """↺: il campo torna a seguire il programma."""
+        if quale == "pezzi":
+            self.pezzi_auto = True
+        else:
+            self.watt_auto = True
+        self._metti_auto()
+        self._cambiato()
 
     def preventivo(self):
         return costi.pulisci_preventivo({
@@ -318,11 +406,12 @@ class CostiDialog(QDialog):
             "prezzo_materiale": self.prezzo.value(), "unita": self.unita.currentData(),
             "superficie": self.sup.currentData(), "margine_mm": self.margine.value(), "area_m2": self.area.value(),
             "sfrido": self.sfrido.value(), "preparazione_min": self.prep.value(), "rifinitura_min": self.rif.value(),
-            "extra": self.extra.value(), "sconto": self.sconto.value()})
+            "extra": self.extra.value(), "sconto": self.sconto.value(), "pezzi_auto": self.pezzi_auto})
 
     def macchina(self):
         return costi.pulisci_macchina({"costo_orario": self.orario.value(), "watt_presa": self.watt.value(),
-                                       "sorgente_prezzo": self.s_prezzo.value(), "sorgente_ore": self.s_ore.value()})
+                                       "sorgente_prezzo": self.s_prezzo.value(), "sorgente_ore": self.s_ore.value(),
+                                       "watt_auto": self.watt_auto})
 
     def generali(self):
         return costi.pulisci_generali({"prezzo_kwh": self.kwh.value(), "tariffa_h": self.tariffa.value(),
@@ -362,7 +451,10 @@ class CostiDialog(QDialog):
         uscendo (chiusura, Copia, CSV, note, altro progetto), così non restano nomi a metà (riesame 3, 3a)."""
         self._salva_t.stop()
         try:
-            self.arch.set_macchina(self.key, self.macchina())
+            m = self.macchina()
+            if m["watt_auto"]:  # la stima non si scrive: si rifà ogni volta dal profilo (0 = «da stimare»)
+                m["watt_presa"] = 0.0
+            self.arch.set_macchina(self.key, m)
             self.arch.set_generali(self.generali())
             p = self.preventivo()
             if materiale and p["materiale"]:
@@ -424,9 +516,92 @@ class CostiDialog(QDialog):
             self.avviso.setText(tr("Non riesco a preparare il lavoro: il tempo della macchina resta a zero."))
             job = None
         self.righe = len(getattr(job, "lines", None) or ()) if job is not None else 0
+        if not (ctl is not None and (ctl.job_active or ctl.checking)):  # durante un lavoro restano gli ultimi valori
+            self.leggi_disegno()
         self.t = costi.tempi(job)
         self.pause_n, self.t["pause_s"] = costi.pause(self.t["tempo"], raffreddamento.settings(win.profile))
         self.aggiorna()
+
+    def contorni(self):
+        """Contorni delle forme che il lavoro taglia: stesse forme e stessi livelli accesi di gcode.generate, solo i
+        livelli in modo Linea. -> lista di (punti Nx2 in mm, chiuso). Non cambia niente."""
+        import numpy as np
+
+        from ..core import gcode, geom
+        from ..core.document import ImageShape
+
+        win = self.win
+        doc = win.editor.doc
+        try:
+            opts = win.job_options()
+        except Exception:  # noqa: BLE001
+            opts = gcode.JobOptions()
+        by_layer = gcode._collect(doc, opts)
+        out = []
+        for cs in doc.used_layers():
+            if not cs.output or cs.mode != "line" or cs.index not in by_layer or cs.index >= gcode.TOOL_LAYER:
+                continue
+            for leaf, tf in by_layer[cs.index]:
+                if isinstance(leaf, ImageShape):
+                    continue
+                for poly in geom.flatten(tf.map(leaf.local_path()), geom.FLATTEN_TOL):
+                    out.append((np.asarray(poly.pts, float).reshape(-1, 2), bool(poly.closed)))
+                if len(out) > costi.MAX_CONTORNI * 4:
+                    return out
+        return out
+
+    def leggi_disegno(self):
+        try:
+            self._contorni = self.contorni()
+            self.conto = costi.pezzi(self._contorni)
+        except Exception:  # noqa: BLE001
+            _diag.ignored("costi: lettura dei pezzi")
+            self._contorni, self.conto = [], None
+        self._metti_auto()
+
+    def mostra_pezzi(self, ms=4000):
+        """I contorni contati come pezzi, sul piano per qualche secondo (sopra il disegno, non si incidono)."""
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QPainterPath
+
+        cv = getattr(self.win, "canvas", None)
+        if cv is None or not self.conto:
+            return []
+        paths = []
+        for k in self.conto.get("scelti") or []:
+            pts = self._contorni[k][0]
+            pp = QPainterPath(QPointF(*pts[0]))
+            for x, y in pts[1:]:
+                pp.lineTo(x, y)
+            pp.closeSubpath()
+            paths.append(pp)
+        cv.set_overlay(paths)
+        self._overlay = cv.overlay_paths
+        QTimer.singleShot(ms, self._togli_overlay)
+        return paths
+
+    def _togli_overlay(self):
+        cv = getattr(self.win, "canvas", None)
+        if cv is not None and self._overlay is not None and cv.overlay_paths is self._overlay:
+            cv.set_overlay([])  # solo i miei: un'altra finestra può avere i suoi
+        self._overlay = None
+
+    def _riga_letto(self, p, r):
+        c = self.conto
+        if not c:
+            return ""
+        if c.get("troppi"):
+            return tr("Più di {0} contorni: i pezzi non li conto, scrivili tu", costi.MAX_CONTORNI)
+        if c.get("nessuno"):
+            return tr("Non trovo contorni chiusi da tagliare: scrivi tu quanti pezzi escono da un lavoro")
+        dec = "," if language() != "en" else "."
+        testo = tr("Letto dal disegno: {0} pezzi", c["n"])
+        if p["superficie"] == "lavoro":
+            testo += " · " + tr("{0} m² occupati", f"{r['area_m2']:.3f}".replace(".", dec))
+            rs = costi.resa(c["area_mm2"], self.t.get("w"), self.t.get("h"), p["margine_mm"])
+            if rs is not None:
+                testo += " · " + tr("i pezzi usano il {0:.0f} %", rs * 100.0)
+        return testo
 
     # ---------------------------------------------------------------- risultato
     def _soldi(self, v):
@@ -449,6 +624,8 @@ class CostiDialog(QDialog):
             riga += " · " + tr("superficie {0} m²", f"{r['area_m2']:.4f}".replace(".", "," if language() != "en"
                                                                                 else "."))
         self.tempi.setText(f"{self.win.profile.name or ''} · {riga}")
+        self.letto.setText(self._riga_letto(p, r))
+        self.b_mostra.setEnabled(bool(self.conto and self.conto.get("scelti")))
         self.margine.setVisible(p["superficie"] == "lavoro")
         self.area.setVisible(p["superficie"] == "mano")
         self.sfrido.setEnabled(p["unita"] == "m2")
@@ -597,6 +774,7 @@ class CostiDialog(QDialog):
         return True
 
     def done(self, r):
+        self._togli_overlay()
         self.salva_archivio()
         self._guarda.stop()
         super().done(r)

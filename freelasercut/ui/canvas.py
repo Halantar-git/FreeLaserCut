@@ -464,6 +464,7 @@ class Canvas(QGraphicsView):
     goto_requested = Signal(float, float)  # coordinate piano
     jog_requested = Signal(float, float)  # frecce senza selezione: jog della testa
     edit_text = Signal(object)
+    edit_photo = Signal(object)  # 0.23.17: doppio clic con Selezione su una foto o su un gruppo (decide la finestra)
     tool_changed = Signal(str)
     tool_lock_changed = Signal(str)  # 0.19.0: nome dello strumento bloccato, "" quando si sblocca
     LOCKABLE = ("line", "freehand", "rect", "ellipse", "polygon", "star", "special")  # gli strumenti che disegnano forme e linee
@@ -1209,6 +1210,30 @@ class Canvas(QGraphicsView):
             st = QPainterPathStroker()
             st.setWidth(2 * tol)
             if st.createStroke(path).contains(bed_pt):
+                return s
+        return None
+
+    def clipped_photo_at(self, bed_pt):
+        """0.23.17: il gruppo «foto ritagliata con una forma» (il più in alto) che ha la sua foto visibile sotto il
+        punto, o None. Serve al doppio clic: di un gruppo `hit_shape` prende solo i contorni, ma chi vuole preparare
+        la foto fa doppio clic in mezzo alla foto."""
+        from ..core import ops, photo_clip
+
+        off = self.editor.hidden_layers()
+        for s in reversed(self.editor.doc.shapes):
+            if s.hidden or not ops.is_clip_group(s):
+                continue
+            for leaf, tf in s.leaves():
+                if not isinstance(leaf, ImageShape) or leaf.hidden or leaf.layer in off:
+                    continue
+                inv, ok = tf.inverted()
+                if not ok or leaf.w <= 0 or leaf.h <= 0:
+                    continue
+                q = inv.map(bed_pt)
+                if not (0 <= q.x() <= leaf.w and 0 <= q.y() <= leaf.h):
+                    continue
+                if leaf.clip and not photo_clip.outline_path(leaf.clip, leaf.w, leaf.h).contains(q):
+                    continue  # fuori dalla sagoma la foto non si vede
                 return s
         return None
 

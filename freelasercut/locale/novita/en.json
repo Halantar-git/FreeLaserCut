@@ -150,5 +150,21 @@
  "Camera del piano: calibrazione spiegata meglio": "Bed camera: calibration explained better",
  "Vettorizza immagine: zoom e solo una zona": "Trace image: zoom and only one area",
  "Il sito ha un indirizzo suo: www.freelasercut.it": "The website has its own address: www.freelasercut.it",
- "Correzioni minori di stabilità": "Minor stability fixes"
+ "Correzioni minori di stabilità": "Minor stability fixes",
+ "Calibrazioni della camera: la testa non va più a sbattere ai bordi": "Camera calibrations: the head no longer hits the edges",
+ "Verifica in Wi-Fi: una riga arrivata rovinata non blocca più il lavoro": "Check over Wi-Fi: a line that arrives garbled no longer blocks the job",
+ "Costi e preventivo: pezzi e consumi presi dal disegno": "Costs and quote: pieces and consumption taken from the drawing",
+ "Macro: esporta e importa": "Macros: export and import",
+ "Vettorizza immagine: contorni molto più fedeli": "Trace image: much more faithful outlines",
+ "Doppio clic sulla foto: si apre «Prepara foto»": "Double-click on the photo: «Prepare photo» opens",
+ "Strumento in serie più visibile": "Repeat tool easier to see",
+ "Scultura 3D: fette staccate": "3D sculpture: separate slices",
+ "K40: avviso per le linee veloci": "K40: warning for fast lines",
+ "Banco: la finestra non esce più dallo schermo": "Workbench: the window no longer goes off the screen",
+ "«Il tuo laser non c'è?» riconosce i modelli che ci sono già": "«Your laser isn't listed?» recognises the models already there",
+ "Catalogo: sette laser nuovi": "Catalogue: seven new lasers",
+ "Linux: l'AppImage torna nella Release": "Linux: the AppImage is back in the Release",
+ "Schermata d'avvio natalizia": "Christmas start screen",
+ "Lucio: sei risposte nuove": "Lucio: six new answers",
+ "Grazie a Salvatore e Mauro Q., ora nei ringraziamenti.": "Thanks to Salvatore and Mauro Q., now in the acknowledgements."
 }

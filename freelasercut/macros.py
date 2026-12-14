@@ -96,6 +96,91 @@ def load(qs):
     return out
 
 
+# ---- 0.23.17 (JP, issue #41): esporta e importa, per portare le macro su un altro computer
+FILE_TYPE = "freelasercut-macros"
+FILE_VERSION = 1
+FILE_EXT = ".flcmacros"
+MAX_FILE = 256 * 1024  # byte
+
+
+def export_text(macros):
+    """Le macro in un file JSON leggibile anche a mano: tipo, versione, elenco di nome e righe."""
+    data = {"type": FILE_TYPE, "version": FILE_VERSION,
+            "macros": [{"name": clean_name(m.get("name")), "code": str(m.get("code") or "")}
+                       for m in macros[:MAX_MACROS] if clean_name(m.get("name"))]}
+    return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+
+def _free_name(name, taken):
+    """Nome non ancora usato: «Aria», «Aria (2)», «Aria (3)»… sempre entro MAX_NAME caratteri."""
+    if name.casefold() not in taken:
+        return name
+    k = 2
+    while True:
+        suf = f" ({k})"
+        cand = name[:MAX_NAME - len(suf)].rstrip() + suf
+        if cand.casefold() not in taken:
+            return cand
+        k += 1
+
+
+def import_data(raw, existing):
+    """Contenuto di un file .flcmacros (byte o testo) e macro già presenti ->
+    {"error": testo o None, "added": [macro], "discarded": [(nome, motivo)], "over": quante non entrano}.
+    Ogni macro passa dagli stessi controlli di quando la si scrive (parse); quelle con errori si scartano e si dice
+    perché. Mai oltre MAX_MACROS in tutto. Non salva niente e non manda niente alla macchina."""
+    out = {"error": None, "added": [], "discarded": [], "over": 0}
+    if isinstance(raw, (bytes, bytearray)):
+        if len(raw) > MAX_FILE:
+            out["error"] = tr("Il file è troppo grande per essere un file di macro (al massimo {0} kB).", MAX_FILE // 1024)
+            return out
+        try:
+            raw = bytes(raw).decode("utf-8-sig")
+        except UnicodeDecodeError:
+            out["error"] = tr("Il file è rovinato o non è un file di macro di FreeLaserCut.")
+            return out
+    text = str(raw or "")
+    if len(text.encode("utf-8")) > MAX_FILE:
+        out["error"] = tr("Il file è troppo grande per essere un file di macro (al massimo {0} kB).", MAX_FILE // 1024)
+        return out
+    try:
+        data = json.loads(text)
+    except ValueError:
+        out["error"] = tr("Il file è rovinato o non è un file di macro di FreeLaserCut.")
+        return out
+    if not isinstance(data, dict) or data.get("type") != FILE_TYPE or not isinstance(data.get("macros"), list):
+        out["error"] = tr("Il file è rovinato o non è un file di macro di FreeLaserCut.")
+        return out
+    v = data.get("version")
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        out["error"] = tr("Il file è rovinato o non è un file di macro di FreeLaserCut.")
+        return out
+    if v > FILE_VERSION:
+        out["error"] = tr("Il file è stato fatto da una versione più nuova di FreeLaserCut: aggiorna il programma.")
+        return out
+    taken = {clean_name(m.get("name")).casefold() for m in existing or []}
+    room = max(0, MAX_MACROS - len(existing or []))
+    for i, d in enumerate(data["macros"], 1):
+        if not isinstance(d, dict) or not isinstance(d.get("code"), str) or not isinstance(d.get("name"), str):
+            out["discarded"].append((tr("macro {0}", i), tr("scritta male nel file")))
+            continue
+        name = clean_name(d["name"])
+        if not name:
+            out["discarded"].append((tr("macro {0}", i), tr("senza nome")))
+            continue
+        _lines, errors = parse(d["code"])
+        if errors:
+            out["discarded"].append((name, "; ".join(errors)))
+            continue
+        if len(out["added"]) >= room:
+            out["over"] += 1
+            continue
+        name = _free_name(name, taken)
+        taken.add(name.casefold())
+        out["added"].append({"name": name, "code": d["code"]})
+    return out
+
+
 def save(qs, macros):
     data = [{"name": clean_name(m["name"]), "code": m["code"]} for m in macros[:MAX_MACROS] if clean_name(m["name"])]
     qs.setValue(KEY, json.dumps(data, ensure_ascii=False))

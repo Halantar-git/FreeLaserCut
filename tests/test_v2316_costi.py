@@ -224,7 +224,8 @@ with open(os.path.join(D2, costi.FILE), "w", encoding="utf-8") as fh:
                "materiali": {"": {"prezzo": 3}, "  Legno   rosso ": {"prezzo": "nan", "unita": "kg"}}}, fh)
 c = costi.Archivio(D2)
 check("D5 valori senza senso ripuliti (testo, negativi, enormi, nomi vuoti, unità sconosciute)",
-      c.macchina("m") == {"costo_orario": 0.0, "watt_presa": 0.0, "sorgente_prezzo": 0.0, "sorgente_ore": 100000.0}
+      c.macchina("m") == {"costo_orario": 0.0, "watt_presa": 0.0, "sorgente_prezzo": 0.0, "sorgente_ore": 100000.0,
+                          "watt_auto": True}  # 0.23.17: watt a 0 = da stimare
       and c.generali == costi.pulisci_generali({}) and c.materiali == {"Legno rosso": {"prezzo": 0.0, "unita": "m2"}},
       (c.macchine, c.materiali))
 for i in range(costi.MAX_MATERIALI + 20):

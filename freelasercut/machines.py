@@ -167,7 +167,22 @@ CATALOG = (
     # manuals.plus, ASIN B0BL7M51DV) elenca fra i programmi da usare quelli per schede GRBL: la scheda parla GRBL. La velocità
     # massima non è dichiarata in una scheda tecnica (solo in un grafico pubblicitario): 10000 mm/min, prudente, e la
     # nota lo dice. Nessuna pagina ufficiale del prodotto raggiungibile: niente voce in SOURCES.
-    ("ATEZR P20 Plus 20W", "ATEZR", 430, 430, "20 W", 10000),
+    # 0.23.17 (regola delle fonti: il più basso fra produttore e scheda vera): la scheda di una macchina vera
+    # (rapporto 19D8, 13/12/2026) risponde $110 = $111 = 24500 mm/min; il produttore (PR Newswire, 2022) dichiara
+    # 24.800. Prima era 10000, prudente perché non c'era una fonte. «Provata da un utente».
+    ("ATEZR P20 Plus 20W", "ATEZR", 430, 430, "20 W", 24500),
+    # 0.23.17 (LASER-20261212-1123-294C, «provata da un utente»): iKier K1 Pro Max 48W. Scheda vera: [VER:1.1h.20230501:],
+    # [OPT:VNZHDL+I,254,2048], $130 = $131 = 410, $110 = 50000, $111 = 20000, $120 = 4000, $121 = 1000, $30 = 1000,
+    # $32 = 1, $22 = 1. Pagina del produttore (SOURCES, letta il 14/12/2026): area 410 × 410 mm, laser 44–48 W, punto
+    # 0,1 × 0,15 mm (48 W), fino a 900 mm/s. Velocità = la più bassa fra X e Y della scheda (20000), accelerazione =
+    # la più bassa ($121 = 1000). La scheda non scrive la marca: solo dall'elenco (SOLO_ELENCO).
+    ("iKier K1 Pro Max 48W", "iKier", 410, 410, "44–48 W", 20000),
+    # 0.23.17 (LASER-20261213-1438-AB51, «dati del produttore»): Atomstack A12 Pro 12W, venduta anche come X12 Pro
+    # (stessa pagina «A12/X12 PRO»). Pagina del produttore dell'X12 Pro (SOURCES, letta il 14/12/2026): area
+    # 365 × 305 mm, 10–12 W, punto 0,06 × 0,06 mm; manuale d'uso (copia su manuals.plus): fino a 600 mm/s. Attenzione:
+    # l'indirizzo «atomstack-a12-pro» oggi apre la pagina della Swift (300 × 300): non è questa macchina. Nessuna scheda
+    # vera vista: solo elenco (stessa area della SWIITOL E18 PRO, che resta riconosciuta).
+    ("Atomstack A12 Pro 12W", "Atomstack", 365, 305, "12 W", 36000),
     # 0.17.2: richiesta da un utente; dati dalle pagine ufficiali Mecpow (SOURCES), lette il 07/11/2026
     ("Mecpow X3S 7W", "Mecpow", 360, 360, "7 W", 10000),
     ("Mecpow X3S 12W", "Mecpow", 360, 360, "12 W", 10000),
@@ -332,6 +347,24 @@ CATALOG = (
     # GRBL su scheda MKS ESP32 a struttura CoreXY.
     ("Laservii M1s 12W", "Laservii", 305, 205, "12 W", 36000),
     ("Laservii M1s 24W", "Laservii", 285, 205, "24 W", 36000),
+    # 0.23.17, richieste dell'11/12/2026. Dalle sole fonti del produttore (SOURCES, lette il 12/12/2026), senza i dati
+    # di una scheda vera: si scelgono dall'elenco (SOLO_ELENCO); collegata, vale quello che dice la scheda.
+    # Elegoo Phecda (LASER-20261211-1550-0067): manuale ufficiale «basic operation manual, v2» e pagina del prodotto:
+    # area 400 × 400 mm, moduli da 10 e 20 W, punto 0,06 × 0,06 mm (10 W) e 0,07 × 0,13 mm (20 W), velocità massima
+    # 25 000 mm/min sulla X e 18 000 sulla Y: si tiene la più bassa, che vale per tutti e due gli assi. Fuoco a mano
+    # (35 e 40 mm). Finecorsa non di serie (accessorio): l'homing lo dice la scheda ($22). Firmware non dichiarato.
+    ("Elegoo Phecda 10W", "Elegoo", 400, 400, "10 W", 18000),
+    ("Elegoo Phecda 20W", "Elegoo", 400, 400, "20 W", 18000),
+    # AlgoLaser DIY KIT (LASER-20261211-2040-81D6, che dava 5 W e 400 × 430): pagina ufficiale di confronto 5 W / 10 W:
+    # area 400 × 400 mm, 12 000 mm/min, punto 0,04 × 0,09 (5 W) e 0,05 × 0,10 mm (10 W). È la serie prima della MK3.
+    ("AlgoLaser DIY KIT 5W", "AlgoLaser", 400, 400, "5 W", 12000),
+    ("AlgoLaser DIY KIT 10W", "AlgoLaser", 400, 400, "10 W", 12000),
+    # BlazeX M3 (LASER-20261211-2233-7C83): manuale ufficiale «M3 User Manual» V01-20260806 (Product Parameters) e
+    # pagina del prodotto blazexlaser.com, letti il 12/12/2026: area «150x200mm», moduli a 455 nm da 3, 5 e 10 W (più
+    # un infrarosso da 1 W a parte), fino a 20 000 mm/min, USB con chip CH341 e Wi-Fi, programmi per schede GRBL.
+    # Il manuale non dice quale lato è X: come per gli altri si usa il più piccolo per tutti e due (AREA_NOTE); collegata,
+    # l'area la dice la scheda. Punto del laser non dichiarato. La M3 Pro (36 000 mm/min) è un'altra macchina.
+    ("BlazeX M3", "BlazeX", 150, 150, "3–10 W", 20000),
 )
 # area dichiarata dal produttore, quando è stata ridotta per prudenza (vedi sopra)
 # 0.23.15: modelli messi nel catalogo dalla sola pagina del produttore, senza aver mai visto che cosa scrive la loro
@@ -342,7 +375,10 @@ CATALOG = (
 SOLO_ELENCO = frozenset({"AlgoLaser DIY KIT MK3 15W", "Artilume U1", "Acmer K1 (2,5W / 3,5W / 7W / 12W)",
                          # 0.23.16
                          "TOOCAA L2 10W", "TOOCAA L2 20W", "Longer Ray5 MiniS 10W", "Longer Ray5 MiniS 5,5W",
-                         "Laservii M1s 12W", "Laservii M1s 24W"})
+                         "Laservii M1s 12W", "Laservii M1s 24W",
+                         # 0.23.17
+                         "Elegoo Phecda 10W", "Elegoo Phecda 20W", "AlgoLaser DIY KIT 5W", "AlgoLaser DIY KIT 10W",
+                         "BlazeX M3", "iKier K1 Pro Max 48W", "Atomstack A12 Pro 12W"})
 
 AREA_NOTE = {
     "Mecpow X3 5W": (410, 400), "Mecpow X3 Pro 10W": (410, 400), "Mecpow X4 22W / X4 Pro 22W": (410, 400),
@@ -350,11 +386,15 @@ AREA_NOTE = {
     "Atomstack A70 Max": (850, 800), "Longer Ray5 20W": (400, 365), "Enjoywood CEL-E10 Pro 10W": (410, 400),
     "Sculpfun C1 3W": (150, 130), "Sculpfun C1 6W": (150, 130),
     "TOOCAA L2 10W": (400, 395), "TOOCAA L2 20W": (400, 395),  # 0.23.16
+    "BlazeX M3": (150, 200),  # 0.23.17
     "Sculpfun iCube Ultra Dual 12W": (150, 135), "Sculpfun iCube Ultra Dual 1.2W IR": (150, 135),
     "Sculpfun S30 Ultra 11W": (600, 600), "Sculpfun S30 Ultra 22W": (600, 600), "Sculpfun S30 Ultra 33W": (600, 600),
 }
 # pagine ufficiali da cui vengono i valori dei modelli aggiunti nella 0.12.0
 SOURCES = {
+    # 0.23.17
+    "iKier K1 Pro Max 48W": "https://www.ikier.com/products/ikier-k1-pro-max-48w",
+    "Atomstack A12 Pro 12W": "https://atomstack.com/products/atomstack-x12-pro",
     # 0.23.16
     "TOOCAA L2 10W": "https://www.toocaa.com/blogs/user-guide/toocaa-l2-specification",
     "TOOCAA L2 20W": "https://www.toocaa.com/blogs/user-guide/toocaa-l2-specification",
@@ -362,6 +402,12 @@ SOURCES = {
     "Longer Ray5 MiniS 5,5W": "https://www.longer.net/products/longer-ray5-minis-laser-engraver",
     "Laservii M1s 12W": "https://laservii.com/products/m1s-enclosed-laser-engraver",
     "Laservii M1s 24W": "https://laservii.com/products/m1s-enclosed-laser-engraver",
+    # 0.23.17
+    "Elegoo Phecda 10W": "https://www.elegoo.com/products/elegoo-phecda-laser-engraver-cutter-10w-20w",
+    "Elegoo Phecda 20W": "https://www.elegoo.com/products/elegoo-phecda-laser-engraver-cutter-10w-20w",
+    "AlgoLaser DIY KIT 5W": "https://algolaser.com/pages/comparison-of-diykit-10w-and-diykit-5w-parameters",
+    "AlgoLaser DIY KIT 10W": "https://algolaser.com/pages/comparison-of-diykit-10w-and-diykit-5w-parameters",
+    "BlazeX M3": "https://blazexlaser.com/products/blazex-m3-laser-engraving-machine",
     # 0.23.15
     "Artilume T1-P 7W": "https://artilumelab.com/products/t1-foldable-laser-engraver-with-app-control-riser-protective-casing-portable-engraving-machine-for-beginners",
     "Enjoywood CEL-E10 Pro 10W": "https://enjoywoodtool.com/products/10w-laser-engraving-machine",
@@ -476,9 +522,15 @@ NOTES["iKier X5 Pro 5W"] = tr(
     "un valore di partenza prudente. Collegando la macchina, «Leggi dalla macchina» legge area e velocità vere dalla "
     "scheda.")
 NOTES["ATEZR P20 Plus 20W"] = tr(
-    "Area e punto del laser vengono dal comunicato del produttore, che non dichiara la velocità massima: 10.000 mm/min "
-    "è un valore di partenza prudente. Collegando la macchina, «Leggi dalla macchina» legge area e velocità vere "
-    "dalla scheda.")
+    "Area e punto del laser vengono dal comunicato del produttore; la velocità (24.500 mm/min) è quella letta sulla "
+    "scheda di una macchina vera. Collegando la macchina, «Leggi dalla macchina» legge area e velocità vere dalla "
+    "scheda.")
+NOTES["iKier K1 Pro Max 48W"] = tr(
+    "Valori letti sulla scheda di una macchina vera e pagina del produttore. La scheda non dice la marca: sceglila "
+    "dall'elenco. Collegando la macchina, «Leggi dalla macchina» legge area e velocità vere dalla scheda.")
+NOTES["Atomstack A12 Pro 12W"] = tr(
+    "Dati del produttore (venduta anche come X12 Pro): non è ancora stata provata con FreeLaserCut. Collegando la "
+    "macchina, «Leggi dalla macchina» legge area e velocità vere dalla scheda.")
 NOTES["Mecpow X5 22W"] = tr(
     "Area, velocità e punto del laser vengono dalla scheda di un rivenditore: la pagina ufficiale Mecpow oggi descrive "
     "solo l'X5 Pro 33W. Collegando la macchina, «Leggi dalla macchina» legge area e velocità vere dalla scheda.")
@@ -593,7 +645,8 @@ NOTES["Atomstack X30 Pro / S30 Pro / A30 Pro"] = tr(
     "(6000 mm/min) è quella letta dalla scheda su due macchine vere; Atomstack non la dichiara.")
 SPOTS = {"Mecpow X3 5W": (0.05, 0.07), "Mecpow X3 Pro 10W": (0.06, 0.08), "Mecpow X4 22W / X4 Pro 22W": (0.08, 0.10),
          "Mecpow X4 Pro 40W": (0.10, 0.15), "Mecpow X5 Pro 33W": (0.08, 0.10), "Mecpow X5 22W": (0.08, 0.10), "iKier X5 Pro 5W": (0.06, 0.06),
-         "ATEZR P20 Plus 20W": (0.08, 0.06),
+         "ATEZR P20 Plus 20W": (0.08, 0.06), "iKier K1 Pro Max 48W": (0.10, 0.15),
+         "Atomstack A12 Pro 12W": (0.06, 0.06),
          "Longer Ray5 Mini": (0.04, 0.04),
          "Mecpow X3S 7W": (0.05, 0.07), "Mecpow X3S 12W": (0.06, 0.08),
          "Creality CR-Laser Falcon 5W": (0.06, 0.06),
@@ -620,7 +673,9 @@ SPOTS = {"Mecpow X3 5W": (0.05, 0.07), "Mecpow X3 Pro 10W": (0.06, 0.08), "Mecpo
          # 0.23.16: pagine ufficiali (SOURCES)
          "TOOCAA L2 10W": (0.08, 0.18), "TOOCAA L2 20W": (0.15, 0.27),
          "Longer Ray5 MiniS 10W": (0.06, 0.06), "Longer Ray5 MiniS 5,5W": (0.08, 0.08),
-         "Laservii M1s 12W": (0.05, 0.08), "Laservii M1s 24W": (0.08, 0.10)}
+         "Laservii M1s 12W": (0.05, 0.08), "Laservii M1s 24W": (0.08, 0.10),
+         "Elegoo Phecda 10W": (0.06, 0.06), "Elegoo Phecda 20W": (0.07, 0.13),  # 0.23.17
+         "AlgoLaser DIY KIT 5W": (0.04, 0.09), "AlgoLaser DIY KIT 10W": (0.05, 0.10)}
 # velocità della porta seriale dichiarata dal produttore, dove non è la solita (115200)
 BAUD = {"Atomstack Swift 7W": 460800, "Atomstack Swift 12W": 460800, "Atomstack Hurricane 55W CO2": 460800}
 # correzione della scansione avanti e indietro dichiarata dal produttore: [velocità mm/min, sfasamento mm]
@@ -644,6 +699,7 @@ ACCEL.update({n: 1000.0 for n in E1})  # $120/$121 di fabbrica (tabella di diode
 # un altro programma di incisione, non della scheda): serve solo alla stima dei tempi
 ACCEL.update({n: 500.0 for n in ("Sculpfun iCube Ultra 12W",) + ICUBE_DUAL})
 ACCEL.update({n: 1000.0 for n in S30U})  # 0.23.7: $120/$121 di fabbrica (vedi CATALOG)
+ACCEL["iKier K1 Pro Max 48W"] = 1000.0  # 0.23.17: il più basso di $120/$121 della scheda vera (LASER-294C)
 ACCEL.update({"OMTech K40+ 40W CO2": 1500.0, "SWIITOL E18 PRO 18W": 1000.0})  # 0.23.9: il più basso di $120/$121
 ACCEL["Carverall K15 Pro 7W / 12W"] = 240.0  # 0.23.11: il più basso di $120/$121 della scheda vera (LASER-8E0D)
 # 0.23.7: aree con cui una S30 Ultra si presenta ($130 × $131): quella vera dichiarata da Sculpfun, anche con X e Y
@@ -1057,6 +1113,10 @@ def identify(banner=(), info=(), settings=None, port=None, baud=115200):
                                            ", ".join(ident.candidates))))
     if not ident.vendor and not ident.model and not ident.candidates and bx and by:
         same = [n for n, v, cx, cy, *_ in CATALOG if abs(bx - cx) <= 2 and abs(by - cy) <= 2]
+        if len(same) > 1 and any(n not in SOLO_ELENCO for n in same):
+            # 0.23.17: anche senza marca una voce «solo elenco» non toglie il posto a quella che c'era (l'Atomstack
+            # A12 Pro ha la stessa area della SWIITOL E18 PRO, riconosciuta da una scheda vera: LASER-9085)
+            same = [n for n in same if n not in SOLO_ELENCO]
         if len(same) == 1:
             ident.model = same[0]
             ident.notes.append(("info", tr("Modello riconosciuto solo dall'area di lavoro ({0:g} × {1:g} mm): "
@@ -1134,7 +1194,12 @@ def build_profile(ident, settings, info, name=None):
     p = MachineProfile.from_machine(settings, list(info), base=base_profile(ident))
     if name:
         p.name = name
-        p.model = name
+        # 0.23.17 (riesame della F, problema 3): il nome è l'etichetta scelta dalla persona, il modello resta quello
+        # riconosciuto quando è nel catalogo (come quando si aggiunge un laser dall'elenco). Prima il modello prendeva
+        # il nome scritto: un «Falcon di Stefano» diventava un modello sconosciuto e perdeva l'area di targa, e con
+        # lei il controllo dell'area nelle calibrazioni
+        if p.nominal_area() is None:
+            p.model = name
     p.baud = ident.baud
     return p
 

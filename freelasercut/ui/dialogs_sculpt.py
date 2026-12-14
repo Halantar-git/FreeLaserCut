@@ -244,6 +244,16 @@ class SculptDialog(QDialog):
         self.thick = self._spin(0.5, 20, 3.0, 2, " mm", tr("Spessore vero del materiale: misuralo con il calibro "
                                                           "(un compensato «3 mm» spesso è 2,8–3,2 mm)"))
         f.addRow(tr("Spessore del materiale"), self.thick)
+        # 0.23.17 (JP): a strati, la distanza fra le fette. Uguale allo spessore = fette da incollare (come prima);
+        # più grande = fette staccate (centine di un'ala, sezioni di una fusoliera…)
+        self.gap = self._spin(0.5, 500, 3.0, 2, " mm", tr(
+            "Uguale allo spessore: fette da incollare una sull'altra. Più grande: fette staccate, per esempio le centine "
+            "di un'ala ogni 50 mm, da montare su un longherone. In «Verticale» scegli l'asse lungo cui affettare."))
+        self.gap_name = QLabel(tr("Una fetta ogni"))
+        f.addRow(self.gap_name, self.gap)
+        self.gap.setMinimum(self.thick.value())
+        self._thick_was = self.thick.value()
+        self.thick.valueChanged.connect(self._thick_changed)
         self.nx = QSpinBox()
         self.ny = QSpinBox()
         for s_ in (self.nx, self.ny):
@@ -369,7 +379,7 @@ class SculptDialog(QDialog):
         self._timer.timeout.connect(self._rebuild)
         for w in (self.model, self.up, self.style):
             w.currentIndexChanged.connect(self._later)
-        for w in (self.height_mm, self.thick, self.fit, self.nx, self.ny):
+        for w in (self.height_mm, self.thick, self.gap, self.fit, self.nx, self.ny):
             w.valueChanged.connect(self._later)
         self.model.currentIndexChanged.connect(lambda *_: self._auto_counts(quiet=True))
         self.up.currentIndexChanged.connect(self._up_changed)
@@ -488,6 +498,20 @@ class SculptDialog(QDialog):
         inter = self.style.currentData() == "interlocking"
         for w in (self.counts_box, self.counts_name, self.fit, self.fit_name):
             w.setVisible(inter)
+        for w in (self.gap, self.gap_name):
+            w.setVisible(not inter)
+
+    def _thick_changed(self, v):
+        """0.23.17: la distanza fra le fette segue lo spessore finché non la si cambia, e non scende sotto."""
+        follow = abs(self.gap.value() - self._thick_was) < 1e-9
+        self.gap.setMinimum(v)
+        if follow or self.gap.value() < v:
+            self.gap.setValue(v)
+        self._thick_was = v
+
+    def spacing(self):
+        """Distanza fra le fette (a strati), mai meno dello spessore."""
+        return max(self.gap.value(), self.thick.value())
 
     def _up_changed(self, *_):
         if self.model.currentData() == "file":
@@ -627,7 +651,7 @@ class SculptDialog(QDialog):
             self.error = ""
             self.mesh = sc.prepared(self.source_mesh(), self.up.currentData(), self.height_mm.value())
             if self.style.currentData() == "layers":
-                self.sculpture = sc.layered(self.mesh, self.thick.value(), tick=tick)
+                self.sculpture = sc.layered(self.mesh, self.thick.value(), tick=tick, spacing=self.spacing())
             else:
                 self.sculpture = sc.interlocking(self.mesh, self.thick.value(), self.nx.value(), self.ny.value(),
                                                  self.fit.value(), tick=tick)
@@ -752,7 +776,7 @@ class SculptDialog(QDialog):
 
     def values(self):
         return dict(sheet=(self.sheet_w.value(), self.sheet_h.value()), style=self.style.currentData(),
-                    thickness=self.thick.value())
+                    thickness=self.thick.value(), spacing=self.spacing())
 
 
 # ==================================================================== nel progetto

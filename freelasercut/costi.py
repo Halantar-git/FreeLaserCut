@@ -97,8 +97,17 @@ def _testo(v, n=MAX_NOME):
     return " ".join(str(v).split())[:n] if isinstance(v, str) else ""
 
 
+def _flag(d, key, default):
+    v = d.get(key) if isinstance(d, dict) else None
+    return v if isinstance(v, bool) else default
+
+
 def pulisci_macchina(d):
-    return _pulisci(d, MACCHINA)
+    out = _pulisci(d, MACCHINA)
+    # 0.23.17: watt alla presa stimati dal programma (sì finché non li scrivi tu). Prima della 0.23.17 il campo non
+    # c'era: chi aveva scritto dei watt li tiene (manuali), chi aveva 0 riceve la stima
+    out["watt_auto"] = _flag(d, "watt_auto", out["watt_presa"] == 0)
+    return out
 
 
 def pulisci_generali(d):
@@ -116,6 +125,8 @@ def pulisci_preventivo(d):
     out["materiale"] = _testo(d.get("materiale"))
     out["unita"] = d.get("unita") if d.get("unita") in UNITA else "m2"
     out["superficie"] = d.get("superficie") if d.get("superficie") in SUPERFICI else "lavoro"
+    # 0.23.17: pezzi in un lavoro contati dal disegno. Preventivi della 0.23.16: 1 = automatico, altro = scritto a mano
+    out["pezzi_auto"] = _flag(d, "pezzi_auto", out["pezzi_lavoro"] == 1)
     return out
 
 
@@ -271,6 +282,112 @@ def pause(secondi, impostazioni):
         return 0, 0.0
     n = int(math.floor((secondi - SKIP_LAST_S) / every + 1e-9))
     return n, n * durata
+
+
+# ======================================================================= dal disegno (0.23.17, proposta E di Fable)
+MAX_CONTORNI = 2000  # oltre, niente conto automatico (tempo): si scrive a mano
+
+
+def _area_poly(pts):
+    x, y = pts[:, 0], pts[:, 1]
+    return 0.5 * abs(float((x * (y.take(range(1, len(y) + 1), mode="wrap")) -
+                            y * (x.take(range(1, len(x) + 1), mode="wrap"))).sum()))
+
+
+def _dentro(pt, pts):
+    """Punto dentro il poligono (pari-dispari)."""
+    import numpy as np
+
+    x, y = pt
+    xi, yi = pts[:, 0], pts[:, 1]
+    xj, yj = np.roll(xi, 1), np.roll(yi, 1)
+    cross = (yi > y) != (yj > y)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        xx = (xj - xi) * (y - yi) / np.where(yj - yi == 0, 1e-300, yj - yi) + xi
+    return bool(np.count_nonzero(cross & (x < xx)) % 2)
+
+
+def pezzi(contorni):
+    """Pezzi di un lavoro dai contorni delle forme che si tagliano (livelli Linea con l'uscita accesa).
+    contorni: lista di (punti Nx2 in mm, chiuso). Un pezzo è un contorno CHIUSO non contenuto in un altro contorno
+    chiuso: fori, scritte e incisioni dentro un pezzo non contano. Due contorni uguali sovrapposti contano una volta.
+    -> {"n": pezzi (almeno 1), "area_mm2": area dei pezzi (solo il contorno esterno), "scelti": indici dei contorni
+    contati, "chiusi": quanti contorni chiusi, "troppi": True oltre MAX_CONTORNI (allora n = None), "nessuno": True
+    se non ci sono contorni chiusi (n = 1, da scrivere a mano)}. Senza Qt."""
+    import numpy as np
+
+    chiusi = []
+    for k, (pts, closed) in enumerate(contorni or ()):
+        try:
+            a = np.asarray(pts, float).reshape(-1, 2)
+        except (TypeError, ValueError):
+            continue
+        if closed and len(a) >= 3 and np.isfinite(a).all():
+            if np.allclose(a[0], a[-1]):
+                a = a[:-1]
+            if len(a) >= 3:
+                ar = _area_poly(a)
+                if ar > 1e-9:
+                    chiusi.append((k, a, ar))
+    out = {"n": 1, "area_mm2": 0.0, "scelti": [], "chiusi": len(chiusi), "troppi": False, "nessuno": not chiusi}
+    if not chiusi:
+        return out
+    if len(chiusi) > MAX_CONTORNI:
+        out.update(n=None, troppi=True)
+        return out
+    bb = np.array([(a[:, 0].min(), a[:, 1].min(), a[:, 0].max(), a[:, 1].max()) for _k, a, _ar in chiusi])
+    aree = np.array([ar for _k, _a, ar in chiusi])
+    eps = 1e-6
+    scelti, area = [], 0.0
+    for i, (k, a, ar) in enumerate(chiusi):
+        # candidati: riquadro che contiene il mio e area più grande (a parità di area, uno prima di me: i doppioni)
+        cand = np.nonzero((bb[:, 0] <= bb[i, 0] + eps) & (bb[:, 1] <= bb[i, 1] + eps) & (bb[:, 2] >= bb[i, 2] - eps)
+                          & (bb[:, 3] >= bb[i, 3] - eps)
+                          & ((aree > ar * (1 + 1e-9)) | ((np.abs(aree - ar) <= ar * 1e-9) & (np.arange(len(aree)) < i))))[0]
+        step = max(1, len(a) // 8)
+        sonde = a[::step][:8]
+        contenuto = False
+        for j in cand:
+            if j == i:
+                continue
+            b = chiusi[j][1]
+            if len(b) == len(a) and abs(aree[j] - ar) <= ar * 1e-9 and \
+                    np.allclose(np.sort(b, 0), np.sort(a, 0), atol=1e-6):
+                contenuto = True  # stesso contorno due volte
+                break
+            hit = sum(_dentro(pt, b) for pt in sonde)
+            if hit >= max(1, int(len(sonde) * 0.75)):
+                contenuto = True
+                break
+        if not contenuto:
+            scelti.append(k)
+            area += ar
+    out.update(n=max(1, len(scelti)), area_mm2=area, scelti=scelti)
+    return out
+
+
+def resa(area_pezzi_mm2, w_mm, h_mm, margine_mm):
+    """Quanta parte della superficie pagata (rettangolo del lavoro + margine) è fatta di pezzi: 0–1, None se la
+    superficie è 0. Solo un'informazione: il materiale fra i pezzi è già nel rettangolo."""
+    a = area_m2(w_mm, h_mm, margine_mm) * 1e6
+    if a <= 0:
+        return None
+    return min(1.0, max(0.0, float(area_pezzi_mm2 or 0.0) / a))
+
+
+def watt_stimati(profilo):
+    """Consumo alla presa stimato per i laser a DIODO: 40 + 4 × watt ottici, arrotondati a 5 W (tabella dei produttori
+    nella proposta E: scarto entro ±30 %, abbastanza perché l'energia pesa pochi centesimi). None per CO2, K40, galvo
+    e profili senza watt (nessun dato dei produttori)."""
+    if profilo is None or getattr(profilo, "k40_board", "") or getattr(profilo, "galvo", False):
+        return None
+    if "CO2" in str(getattr(profilo, "optical_power", "") or "").upper():
+        return None
+    f = getattr(profilo, "laser_watts", None)
+    w = f() if callable(f) else None
+    if not w or not math.isfinite(w) or w <= 0:
+        return None
+    return float(5 * round((40.0 + 4.0 * w) / 5.0))
 
 
 def area_m2(w_mm, h_mm, margine_mm):

@@ -1119,6 +1119,11 @@ class CameraPanel(QWidget):
         self._start_autocam("photo")
 
     def _start_autocam(self, method):
+        from .ui import area_gate
+
+        # 0.23.17 (rapporto 9317): con l'area del profilo più grande della macchina la testa va a sbattere
+        if not area_gate.check(self, self.win, "calibrazione della camera del piano"):
+            return
         self.detected = []
         self.autocam = AutoCam(self.ctl, self.src, self.win.profile, grid_n=5, method=method)
         # 0.23.12: solo dove poi si incide (la sola foto dei dischi già incisi non ne ha bisogno)

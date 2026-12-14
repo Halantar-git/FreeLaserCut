@@ -104,6 +104,13 @@ LOGO_W, LOGO_TOP = 486.0, 34.0  # larghezza e posizione del logo con la scritta
 LOGO_WORD = (0.317, 1.0)  # dove sta la scritta dentro l'immagine (da sinistra, in parti della larghezza)
 MOTTO_Y = 0.80  # il motto: sotto la riga luminosa della scritta (in parti dell'altezza dell'immagine)
 MOTTO_PX, MOTTO_SPACING = 11, 2.6
+# 0.23.17 (Ale, 14/12/2026): veste natalizia della schermata d'avvio. Cambia SOLO l'immagine del logo (stesse misure
+# e stessa posizione della scritta: motto, nomi, raggio e versione restano dove sono). Vale da SEASON[0] a SEASON[1]
+# compresi, secondo la data del PC; dal giorno dopo torna da sola l'immagine di sempre, senza un aggiornamento.
+LOGO_FILE = "logo_scritta.png"
+SEASON_LOGO = "logo_scritta_natale.png"
+SEASON = ((2026, 12, 1), (2027, 1, 6))
+SEASON_ENV = "FLC_SPLASH_DATE"  # AAAA-MM-GG: per le prove e per vedere la veste di un altro giorno
 SLOW_FRAME_S = 0.15  # un ridisegno più lento di così, due volte: PC troppo lento, si passa allo stato finale
 ORANGE = "#FF8A3D"  # 0.20.0: il numero di versione in risalto, con l'arancio della fine del raggio
 # 0.23.11: fascia in basso. Messaggio a sinistra; a destra autore, versione e la pastiglia dello stato del programma
@@ -363,20 +370,59 @@ def motto_text():
     return tr("SOFTWARE LIBERO PER INCISIONE LASER")
 
 
+def today():
+    """La data per la veste della schermata: quella del PC, o quella scritta in FLC_SPLASH_DATE (AAAA-MM-GG).
+    Una data scritta male non conta: vale quella del PC."""
+    import datetime
+
+    text = os.environ.get(SEASON_ENV, "").strip()
+    if text:
+        try:
+            return datetime.date.fromisoformat(text)
+        except ValueError:
+            pass
+    return datetime.date.today()
+
+
+def in_season(day=None):
+    """Vero nei giorni della veste natalizia, estremi compresi."""
+    day = today() if day is None else day
+    try:
+        return SEASON[0] <= (day.year, day.month, day.day) <= SEASON[1]
+    except (AttributeError, TypeError):
+        return False
+
+
+def logo_files(day=None):
+    """I file del logo da provare, nell'ordine: nella stagione prima quello natalizio, poi sempre quello di tutto
+    l'anno (se il natalizio manca o non si legge, la schermata è quella di sempre)."""
+    return [SEASON_LOGO, LOGO_FILE] if in_season(day) else [LOGO_FILE]
+
+
+def _read_logo(dpr=1.0, day=None):
+    """-> (immagine già della misura che serve, rettangolo dove va) del primo file del logo che si legge; None."""
+    for name in logo_files(day):
+        reader = QImageReader(os.path.join(ASSETS, name))
+        size = reader.size()
+        if not size.isValid():
+            continue
+        rect = logo_rect((size.width(), size.height()))
+        # si legge già della misura che serve: niente immagine grande in memoria e un solo rimpicciolimento, fatto bene
+        want_w = min(size.width(), int(round(rect.width() * dpr)))
+        reader.setScaledSize(size.scaled(want_w, 10 ** 6, Qt.KeepAspectRatio))
+        img = reader.read()
+        if not img.isNull():
+            return img, rect
+    return None
+
+
 def _draw_logo(p, dpr=1.0):
     """0.22.6: il logo nuovo con la scritta (immagine con il fondo trasparente) e sotto il motto, nella lingua del
     programma. -> False se l'immagine non c'è o non si legge (allora si disegna il logo di prima)."""
-    reader = QImageReader(os.path.join(ASSETS, "logo_scritta.png"))
-    size = reader.size()
-    if not size.isValid():
+    got = _read_logo(dpr)
+    if got is None:
         return False
-    rect = logo_rect((size.width(), size.height()))
-    # si legge già della misura che serve: niente immagine grande in memoria e un solo rimpicciolimento, fatto bene
-    want_w = min(size.width(), int(round(rect.width() * dpr)))
-    reader.setScaledSize(size.scaled(want_w, 10 ** 6, Qt.KeepAspectRatio))
-    img = reader.read()
-    if img.isNull():
-        return False
+    img, rect = got
     p.drawImage(rect, img)
     x0, x1 = rect.left() + LOGO_WORD[0] * rect.width(), rect.left() + LOGO_WORD[1] * rect.width()
     text = motto_text()

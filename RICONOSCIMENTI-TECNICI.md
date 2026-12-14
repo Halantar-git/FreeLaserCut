@@ -10,6 +10,8 @@ Per capire come parlano alcune schede laser (Lihuiyu M2/M3 Nano della K40, contr
 
 Grazie a tutti loro.
 
+Per «Vettorizza immagine» le curve si adattano al bordo con il metodo pubblicato da Philip J. Schneider, «An Algorithm for Automatically Fitting Digitized Curves», in *Graphics Gems* (Academic Press, 1990). Il codice è scritto da capo.
+
 ---
 
-*Technical acknowledgements.* The protocols of some laser controllers (Lihuiyu M2/M3 Nano, Ruida) were learned by studying the projects above. FreeLaserCut's code is written from scratch; the protocol knowledge and reference values come from their work. Thank you.
+*Technical acknowledgements.* The protocols of some laser controllers (Lihuiyu M2/M3 Nano, Ruida) were learned by studying the projects above. FreeLaserCut's code is written from scratch; the protocol knowledge and reference values come from their work. Thank you. The curve fitting of “Trace image” follows the method published by Philip J. Schneider (Graphics Gems, 1990); the code is our own.

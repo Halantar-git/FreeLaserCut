@@ -202,6 +202,11 @@ QPlainTextEdit#notesEdit QScrollBar::add-page:vertical, QPlainTextEdit#notesEdit
             if not bc.locked() and bc.rail.isVisible():
                 left = max(left, ins[0])
             off = vp.mapTo(cv, vp.rect().topLeft())
+            rail = getattr(bc, "rail", None)
+            if not bc.locked() and rail is not None and rail.isVisible() and rail.parent() is cv:
+                # 0.23.17: con la finestra stretta (900 px, possibile da quando il Banco non la allarga più) il margine
+                # del piano non bastava e il foglietto copriva il bordo della colonna Strati: si sta a destra di lei
+                left = max(left, rail.x() + rail.width() - off.x() + 6)
             for w in (getattr(bc, "island", None), getattr(bc, "view_box", None),
                       getattr(getattr(bc, "cockpit", None), "bottom", None)):
                 if w is not None and w.isVisible() and w.parent() is cv:

@@ -369,9 +369,14 @@ class SelectTool(Tool):
 
     def double_click(self, e, p):
         s = self.cv.hit_shape(p)
+        if s is None:
+            s = self.cv.clipped_photo_at(p)  # 0.23.17: in mezzo a una foto ritagliata (di un gruppo si prendono i bordi)
         if isinstance(s, TextShape):
             self.cv.edit_text.emit(s)
-        elif s is not None and not isinstance(s, (ImageShape, GroupShape)):
+        elif isinstance(s, (ImageShape, GroupShape)):
+            if e is None or e.button() == Qt.LeftButton:
+                self.cv.edit_photo.emit(s)  # 0.23.17 (Ale): doppio clic sulla foto = «Prepara foto»
+        elif s is not None:
             self.ed.select([s])
             self.cv.set_tool("nodes")
 

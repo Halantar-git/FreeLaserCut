@@ -1707,9 +1707,10 @@ class HeadCheckJob(hc.HeadCalibration):
 BED_PPM = 4.0  # pixel per mm del confronto
 
 
-def bed_align_points(zone, model, profile, n=3):
+def bed_align_points(zone, model, profile, n=3, ctl=None):
     """Punti del piano da guardare con la camera della testa: una griglia n × n nella zona (x0, y0, x1, y1), solo dove
-    la testa ci arriva."""
+    la testa ci arriva restando nella zona sicura (0.23.17, riesame della F: prima bastava stare fra 0 e il bordo del
+    piano del profilo, e con il profilo più grande della macchina la testa andava contro il finecorsa)."""
     x0, y0, x1, y1 = zone
     vw, vh = model.view_mm()
     mx, my = min(vw, (x1 - x0) / 2) * 0.5, min(vh, (y1 - y0) / 2) * 0.5
@@ -1717,7 +1718,7 @@ def bed_align_points(zone, model, profile, n=3):
     for y in np.linspace(y0 + my, y1 - my, n):
         for x in np.linspace(x0 + mx, x1 - mx, n):
             L = model.head_for_camera((x, y))
-            if 0 <= L[0] <= profile.bed_x and 0 <= L[1] <= profile.bed_y:
+            if hc.in_safe(profile, float(L[0]), float(L[1]), ctl):
                 out.append((float(x), float(y)))
     return out
 
@@ -1847,8 +1848,10 @@ class BedAlignJob(hc.AutoCam):
         self.found = []
 
     def _goto(self, x, y):
-        x, y = hc.clamp_to_bed(self.profile, x, y)
-        ax, ay = hc.clamp_to_bed(self.profile, x - APPROACH, y - APPROACH)
+        # 0.23.17 (riesame della F, problema 2): ogni spostamento, parcheggio compreso, resta nella zona sicura delle
+        # calibrazioni (margine dai bordi, corsa della scheda, area di targa del modello); prima: fra 0 e il bordo
+        x, y = hc.clamp_safe(self.profile, x, y, self.ctl)
+        ax, ay = hc.clamp_safe(self.profile, x - APPROACH, y - APPROACH, self.ctl)
         for tx, ty in ((ax, ay), (x, y)):
             mx, my = self.profile.to_machine(tx, ty)
             self.ctl.goto_machine(mx, my, 6000)
@@ -1864,7 +1867,7 @@ class BedAlignJob(hc.AutoCam):
             if zone is None:
                 v = getattr(self.bed_model, "valid", None)
                 zone = (v[0], v[1], v[0] + v[2], v[1] + v[3]) if v else (0.0, 0.0, bx, by)
-            pts = bed_align_points(zone, self.head_model, self.profile)
+            pts = bed_align_points(zone, self.head_model, self.profile, ctl=self.ctl)
             if len(pts) < 4:
                 self._fine(None, tr("La camera della testa non arriva ad abbastanza punti del piano."))
                 return

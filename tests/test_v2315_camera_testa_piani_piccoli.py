@@ -75,7 +75,9 @@ def until(fn, t=60.0):
 
 
 def profilo(bx, by, pull=None):
-    p = MachineProfile()
+    # 0.23.17: un modello fuori catalogo. Con il Longer B1 di serie (targa 450 × 440) un piano di 1300 × 900 farebbe
+    # restare la testa dentro la targa (punto F), e qui si provano solo i margini
+    p = MachineProfile(name="Piano di prova", model="Laser GRBL")
     p.bed_x, p.bed_y = float(bx), float(by)
     p.raw_settings = {} if pull is None else {"27": str(pull)}
     return p

@@ -143,7 +143,8 @@ HELP = {
                                   "posterizza, rilievo; righe e punti hanno misure in mm sul materiale")),
                (tr("Linee e riempimento"), tr("la foto diventa vettoriale: fasce di tono come riempimenti, contorno e linee "
                                               "dei dettagli, ognuno sul suo livello")),
-               (tr("Prova foto"), tr("4 quadrati della zona centrale con metodi diversi, per scegliere il migliore"))]),
+               (tr("Prova foto"), tr("4 quadrati della zona centrale con metodi diversi, per scegliere il migliore")),
+               (tr("Doppio clic sulla foto"), tr("apre questa finestra (con lo strumento Selezione)"))]),
     "close_paths": (tr("Chiudi tracciati"), tr("Chiude i tracciati i cui estremi sono vicini, entro la tolleranza scelta."), None),
     "join": (tr("Unisci estremi"), tr("Unisce in un solo tracciato i segmenti che si toccano."), None),
     "break": (tr("Scomponi"), tr("Divide un tracciato in tutti i suoi pezzi, anche i buchi dal loro contorno (una «O» diventa due cerchi). Su un gruppo: ogni forma tiene il suo livello e le foto restano foto. Per tenere i buchi con il loro contorno usa Separa."), None),
@@ -249,6 +250,8 @@ HELP = {
                "dove va la fetta sopra e il numero, oppure in sagome a incastro con le fessure. L'anteprima 3D mostra il "
                "modello, la scultura finita e il montaggio pezzo per pezzo; i pezzi vengono sistemati sui fogli."),
                [(tr("Spessore"), tr("misuralo con il calibro: fette e fessure dipendono da lui")),
+                (tr("Una fetta ogni"), tr("a strati: uguale allo spessore per fette da incollare, più grande per fette "
+                                          "staccate (per esempio le centine di un'ala)")),
                 (tr("Gioco delle fessure"), tr("più largo se gli incastri sono duri, più stretto se ballano")),
                 (tr("Usa la scheda grafica"), tr("anteprima fluida e definita; se si vede male, togli la spunta e si "
                                                  "usa l'anteprima semplice"))]),
@@ -527,7 +530,15 @@ HELP = {
         "ore di vita della sorgente laser, IVA, arrotondamento, valuta e i prezzi per 1, 5, 10, 25 e 50 pezzi. Le pause "
         "di raffreddamento contano nel tempo della macchina. Il preventivo si salva nel progetto (chi riceve il file lo "
         "vede); costi della macchina e prezzi dei materiali restano solo su questo computer, mai nei rapporti né nei "
-        "profili esportati. IVA e prezzi li decide chi vende: è solo una stima."), None),
+        "profili esportati. IVA e prezzi li decide chi vende: è solo una stima."),
+        # 0.23.17 (proposta E): i campi che il programma riempie da solo
+        [(tr("auto, stimato"), tr("pezzi in un lavoro contati dal disegno (i contorni chiusi da tagliare, senza fori "
+                                  "e scritte), watt alla presa stimati per i laser a diodo: scrivici sopra per "
+                                  "metterli a mano")),
+         (tr("↺"), tr("riporta il campo al valore calcolato dal programma")),
+         (tr("Mostra i pezzi"), tr("accende per qualche secondo sul piano i contorni contati: controlli con "
+                                   "un'occhiata")),
+         (tr("Monetina"), tr("in basso a sinistra apre questa finestra"))]),
     "cool": (tr("Pause di raffreddamento"), tr(
         "Nei lavori lunghi la macchina si ferma ogni tanto (di serie ogni 30 minuti di lavoro per 10 minuti) per far "
         "raffreddare il laser, poi riprende dallo stesso punto, da sola o quando premi «Riprendi adesso». Si ferma solo "
@@ -657,7 +668,9 @@ HELP = {
     "tool:select": (tr("Selezione (V)"), tr("Clic per scegliere una forma, trascina per selezionare un'area."),
                     [(tr("Da sinistra a destra"), tr("prende solo ciò che è tutto dentro")),
                      (tr("Da destra a sinistra"), tr("prende anche ciò che tocca")),
-                     (tr("Maiusc / Ctrl"), "aggiunge / alterna")]),
+                     (tr("Maiusc / Ctrl"), "aggiunge / alterna"),
+                     (tr("Doppio clic"), tr("su una foto apre «Prepara foto», su un testo lo fa modificare, su un'altra "
+                                            "forma passa a «Modifica nodi»"))]),
     "tool:nodes": (tr("Modifica nodi (N)"), tr("Sposta nodi e maniglie delle curve. Si vedono i nodi di tutte le forme "
                    "selezionate; le maniglie compaiono quando il nodo selezionato è uno solo."),
                    [(tr("Ctrl+clic / Maiusc+clic"), tr("aggiunge o toglie un nodo dalla selezione")),

@@ -26,7 +26,6 @@ _INFO_NO = re.compile(r"\d+\.\d+\.\d+\.\d+|ssid|passw|hostname|\bmac\b|\bip\b|(?
 _NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
 # impostazioni che in qualche firmware parlano della rete: fuori anche quando il valore è un numero
 _NET_SETTINGS = set(range(50, 60)) | set(range(70, 80)) | set(range(300, 400))
-_NO_TOKENS = {"w", "watt", "laser", "pro", "max", "plus", "mini", "ultra", "ir", "the", "il", "la"}
 
 
 def clean(text, limit, lines=False):
@@ -44,31 +43,130 @@ def _tokens(text):
     return [t for t in re.split(r"[^a-z0-9]+", str(text or "").lower()) if t]
 
 
-def known(marca, modello, names=None):
-    """I modelli del catalogo che somigliano a quello scritto (i più vicini, al più quattro): «forse c'è già»."""
+# ---- «Forse c'è già» (0.23.17, punto L): punteggio senza ruoli -----------------------------------------------------
+# Rapporti del 13/12: tre richieste su sei erano per modelli già in catalogo («atezr 20 w plus», «tts -55 pro» con la
+# marca «laser engraver», «Longer Ray5 mod Long raise»). La versione di prima si fidava del ruolo delle due caselle e
+# di un elenco di parole da ignorare. Ora: le due caselle sono un solo sacco di parole; il peso di ogni parola viene dal
+# catalogo (rara = pesa di più); poche regole di sicurezza contro le proposte sbagliate.
+GENERICHE = frozenset({
+    "laser", "lasers", "engraver", "engravers", "engraving", "cutter", "cutting", "machine", "macchina", "incisore",
+    "incisione", "taglio", "graveur", "gravure", "grabador", "grabadora", "gravador", "graviermaschine", "diode",
+    "diodo", "mod", "modded", "modificato", "modified", "the", "il", "la", "lo", "le", "di", "de", "del", "con", "and",
+    "e", "y", "et", "und", "w", "watt", "watts"})
+# parole di «categoria» (pro, max, plus…): contano nel punteggio, ma da sole non bastano a dire quale modello è
+CATEGORIA = frozenset({"pro", "max", "plus", "mini", "ultra", "lite", "ir", "duo", "dual", "kit", "new"})
+RARA = 12  # una parola «distingue» se sta in al più N/RARA voci del catalogo (almeno 3)
+CALO_POTENZA = 1.5  # punti in meno a una voce con una potenza diversa da quella scritta
+
+
+def _gettoni(text):
+    """Parole minuscole; la potenza diventa una parola sola: «20 w», «20W», «20 watt» → «20w»; «5,5 W» → «5.5w»."""
+    t = str(text or "").lower().replace(",", ".")
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*w(?:atts?)?\b", r" \1w ", t)
+    return [x for x in re.split(r"[^a-z0-9.]+", t) if x and x.strip(".")]
+
+
+def _potenza(t):
+    return re.fullmatch(r"\d+(?:\.\d+)?w", t) is not None
+
+
+def _codice(t):
+    """Codice di modello: lettere e cifre insieme (a12, k1, s30, ts2), non una potenza."""
+    return bool(re.search(r"[a-z]", t) and re.search(r"\d", t)) and not _potenza(t)
+
+
+def _forme(ts):
+    """Le parole più le unioni di due vicine («tts 55» → «tts55», «ray 5» → «ray5», «diy kit» → «diykit»)."""
+    out = set(t.strip(".") for t in ts)
+    for a, b in zip(ts, ts[1:]):
+        if not _potenza(a) and not _potenza(b):
+            out.add((a + b).replace(".", ""))
+    return out
+
+
+_INDICE = {}
+
+
+def _indice(names, producers):
+    """Per un catalogo: forme di ogni voce, quante voci hanno ogni forma, parole conosciute. Tenuto da parte."""
+    key = (tuple(names), tuple(producers))
+    idx = _INDICE.get(key)
+    if idx is None:
+        voci = [_forme(_gettoni(f"{p} {n}")) for n, p in zip(names, producers)]
+        df = {}
+        for f in voci:
+            for t in f:
+                df[t] = df.get(t, 0) + 1
+        idx = (voci, df, set(df))
+        _INDICE.clear()
+        _INDICE[key] = idx
+    return idx
+
+
+def known(marca, modello, names=None, producers=None):
+    """I modelli del catalogo che somigliano a quello scritto (i più vicini, al più quattro): «forse c'è già».
+    Le due caselle valgono insieme (chi scrive la marca nel modello o il modello nella marca viene capito).
+    Regole: un codice di modello scritto (a12, k1, tts 55) deve esserci nella voce; serve almeno una parola che
+    distingue (rara nel catalogo, non una potenza); una marca scritta che il catalogo non conosce = nessuna proposta;
+    una potenza diversa abbassa il punteggio."""
+    import math
+
     if names is None:
         from . import machines
 
         names = [c[0] for c in machines.CATALOG]
-    brand = [t for t in _tokens(marca) if len(t) >= 3]
-    want = [t for t in _tokens(modello) if t not in brand and (len(t) >= 2 or t.isdigit())]
-    strong = [t for t in want if t not in _NO_TOKENS and not re.fullmatch(r"\d+w?", t)]
-    if not strong:
+        producers = [c[1] for c in machines.CATALOG]
+    names = [str(n) for n in names]
+    producers = [str(p) for p in (producers or [""] * len(names))]
+    if not names:
         return []
-    scored = []
-    for n in names:
-        have = set(_tokens(n))
-        if not all(t in have for t in strong):
-            continue
-        if brand and not any(t in have for t in brand):
-            continue
-        if not brand and len(strong) < 2:
-            continue
-        scored.append((sum(1 for t in want if t in have), n))
-    if not scored:
+    marca, modello = str(marca or "")[:200], str(modello or "")[:200]
+    voci, df, noti = _indice(names, producers)
+    N = len(names)
+    # marca scritta: le sue parole vere (lettere, almeno 3) devono essere conosciute dal catalogo
+    in_marca = [t for t in _gettoni(marca) if t not in GENERICHE and t.isalpha() and len(t) >= 3]
+    tutte = _gettoni(marca + " " + modello)
+    q = list(dict.fromkeys(t.strip(".") for t in tutte if t.strip(".") not in GENERICHE))
+    if not q:
         return []
-    best = max(s for s, _ in scored)
-    return [n for s, n in scored if s == best][:4]
+    note_marca = [t for t in in_marca if t in noti]
+    unite = "".join(_gettoni(marca)).replace(".", "")
+    if len(_gettoni(marca)) > 1 and unite in noti:  # «Algo Laser» staccato = «AlgoLaser», «Two Trees» = «TwoTrees»
+        note_marca.append(unite)
+        in_marca = [t for t in in_marca if t not in unite] + [unite]
+    if in_marca and not note_marca:
+        return []
+    qf = _forme([t for t in tutte if t.strip(".") not in GENERICHE])
+    codici = {t for t in q if _codice(t)}
+    for a, b in zip(q, q[1:]):  # codice scritto in due pezzi: «tts 55», «ray 5», «k 1»
+        if a.isalpha() and b.isdigit() and (a + b in df or (len(a) <= 4 and a not in df)):
+            codici.add(a + b)
+    rare = max(3, N // RARA)
+    potenze = [t for t in q if _potenza(t)]
+    punti = []
+    for n, f in zip(names, voci):
+        if any(c not in f for c in codici):
+            continue
+        if note_marca and not any(t in f for t in note_marca):
+            continue
+        presi = [t for t in qf if t in f]
+        # almeno una parola che distingue: rara nel catalogo, non una potenza, non la sola marca. Le unioni di due parole
+        # contano solo se sono codici («tts55», «ray5»): «pro max» unito non distingue niente
+        # (una parola di categoria vale solo con la marca scritta: «ATEZR … Plus» sì, «pro max plus» da solo no)
+        if not any(df[t] <= rare and not _potenza(t) and t not in note_marca and (t not in CATEGORIA or note_marca)
+                   and (t in q or _codice(t)) for t in presi):
+            continue
+        s = sum(math.log((N + 1) / (df[t] + 0.5)) for t in presi)
+        punti.append((s, n, f))
+    if not punti:
+        return []
+    # potenza diversa: punti in meno, ma solo se fra i candidati c'è quella scritta (altrimenti nessuna è «giusta»)
+    if potenze and any(any(t in f for t in potenze) for _s, _n, f in punti):
+        punti = [(s - CALO_POTENZA if any(_potenza(t) for t in f) and not any(t in f for t in potenze) else s, n, f)
+                 for s, n, f in punti]
+    punti = [(s, n) for s, n, _f in punti]
+    best = max(s for s, _n in punti)
+    return [n for s, n in punti if s >= best - 1.0][:4]
 
 
 def board_text(settings, info):

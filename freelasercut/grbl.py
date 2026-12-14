@@ -39,6 +39,7 @@ RX_BUFFER = 127
 NET_BYTES = 80  # byte al massimo in viaggio verso la scheda
 NET_LINES = 4  # righe al massimo in viaggio
 NET_GARBLED = (1, 2)  # errori di una riga arrivata rovinata (lettera mancante, numero storto)
+CHECK_NOTES = 20  # 0.23.17: di una verifica vanno nel registro al più così tante righe rifiutate (poi solo il conto)
 POINTER_MAX = 20.0  # % massimo del puntino (oltre POINTER_WARN FreeLaserCut avvisa)
 POINTER_WARN = 5.0
 POLL_INTERVAL = 0.2
@@ -830,7 +831,10 @@ class GrblController(QObject):
         """0.20.6: quanto si manda alla scheda prima delle sue risposte -> (byte, righe; None = senza limite di righe).
         Sul cavo e con le schede che parlano direttamente in rete (FluidNC, grblHAL): tutto il buffer. Sulle altre
         porte di rete: pacchi piccoli (NET_BYTES, net_lines)."""
-        if self.net_prudent and netport.is_net(self.port or "") and not self.trusted_buffer:
+        if self.net_prudent and netport.is_net(self.port or "") and (not self.trusted_buffer
+                                                                     or self.net_lines < NET_LINES):
+            # 0.23.17: dopo una riga arrivata rovinata (net_lines = 1) una riga per volta anche sulle schede con il
+            # buffer già provato: lì prima net_lines non contava, e la seconda verifica non sarebbe stata prudente
             return min(self.rx_buffer, NET_BYTES), self.net_lines
         return self.rx_buffer, None
 
@@ -1940,6 +1944,9 @@ class GrblController(QObject):
             self._check = None
         self._check_end_t = time.time()
         self._zg_let = None  # 0.23.9: uscendo dalla verifica la scheda fa un reset: riparte da G90, G21, G54
+        if result:  # 0.23.17 (I1): il conto nel registro, con la finestra di invio usata (righe in viaggio)
+            self.note.emit(f"verifica finita: {len(result)} righe rifiutate; righe in viaggio al massimo: "
+                           f"{self.window()[1] or 'tutto il buffer'}")
         self.check_finished.emit(result)
 
     def stream_baud(self, default=115200):
@@ -2463,6 +2470,14 @@ class GrblController(QObject):
                 chk = self._check
                 if head is not None and head.tag == "check" and chk is not None:
                     chk["errors"].append((head.data, head.line, code, text))
+                    # 0.23.17 (I1, rapporto FLC-20261213-1340-FBC3): dalla 0.23.2 le risposte della verifica non vanno
+                    # nel registro una per una; le righe rifiutate sì, così il rapporto dice quale riga e quale codice
+                    if len(chk["errors"]) <= CHECK_NOTES:
+                        try:
+                            k = int(head.data) + 1
+                        except (TypeError, ValueError):
+                            k = "?"
+                        self.note.emit(f"verifica: riga {k} rifiutata, error:{code}  «{_mask(head.line)[:60]}»")
                     if head.line.strip().upper() == "G55":
                         # 0.18.15: qualsiasi errore sulla riga G55, non solo error:20 (un OMTech K40 risponde
                         # error:2 e poi smette di rispondere): la scheda non ha G55, il lavoro si rifà in G54

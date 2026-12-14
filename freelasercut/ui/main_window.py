@@ -26,7 +26,7 @@ from . import style
 from .canvas import Canvas
 from .dialogs_materials import MaterialLibraryDialog, MaterialTestDialog
 from .dialogs import CheckResultDialog, CircularArrayDialog, GridArrayDialog, OffsetDialog, PreviewDialog
-from . import incolla, rotella
+from . import incolla, rotella, tool_lock_tab
 from .editor import Editor
 from .help_mode import HelpMode
 from .panels_design import LayersPanel, NumericBar, PaletteBar, PropertiesPanel
@@ -304,9 +304,10 @@ class MainWindow(QMainWindow):
             self.setGeometry(self.geometry().translated(36, 36))
         self._default_state = self.saveState(5)  # disposizione iniziale, per "Ripristina la disposizione"
         state = self.qs.value("win_state_v5")
+        self.panels_restored = None  # 0.23.17 (K1): None = niente di salvato; True/False = ripristino riuscito o no
         if state is not None:
             try:
-                self.restoreState(state, 5)
+                self.panels_restored = bool(self.restoreState(state, 5))
                 for d in self.docks.values():
                     if not d.isVisible():
                         d.show()
@@ -624,7 +625,7 @@ class MainWindow(QMainWindow):
             "hours": A(tr("Ore di lavoro e manutenzione…"), self.hours_dialog, None, "clock",
                        tr("Quante ore ha lavorato il laser (incisione e taglio) e i promemoria per pulire la lente")),
             # 0.23.16 (richiesta di universalecinema-boop): quanto costa un lavoro e a che prezzo venderlo
-            "costs": A(tr("Costi e preventivo del lavoro…"), self.costs_dialog, None, "measure",
+            "costs": A(tr("Costi e preventivo del lavoro…"), self.costs_dialog, None, "coin",
                        tr("Quanto costa il lavoro (macchina, energia, laser, materiale, tempo) e a che prezzo venderlo")),
             # 0.23.11 (funzione in prova): i quattro modi di tarare in una finestra, con «In un colpo» (camera)
             "taratura": A(tr("Tara il materiale…"), self.taratura_dialog, None, "grid",
@@ -1001,8 +1002,8 @@ class MainWindow(QMainWindow):
         # 0.19.3: non più una finestrella al centro ma una casella fissa nella barra in basso, dopo «Griglia»:
         # si vede sempre, e Ctrl+F / F3 portano il cursore lì
         self.cmd_palette = CommandBox(self)
-        # posto nella barra: dopo il pulsante del laser (0), «Rotativo attivo» (1) e i due agganci (2), prima di
-        # «F … potenza» (una prova controlla che sia proprio lì)
+        # posto nella barra: dopo il pulsante del laser con la monetina (0), «Rotativo attivo» (1) e i due agganci (2),
+        # prima di «F … potenza» (una prova controlla che sia proprio lì)
         self.statusBar().insertPermanentWidget(3, self.cmd_palette.holder)
         act = self._a(tr("Cerca un comando…"), self.cmd_palette.open, ["Ctrl+F", "F3"], "search",
                       tr("Scrivi una parola e trovi il comando, in qualsiasi menu sia"))
@@ -1609,7 +1610,23 @@ class MainWindow(QMainWindow):
         self.sb_machine.setCursor(Qt.PointingHandCursor)
         self.sb_machine.setToolTip(tr("Clic: connetti / disconnetti il laser"))
         self.sb_machine.clicked.connect(lambda: self.toggle_connection())
-        sb.addWidget(self.sb_machine)
+        # 0.23.17 (Ale): la monetina in basso a sinistra apre «Costi e preventivo del lavoro»
+        self.sb_costs = QToolButton()
+        self.sb_costs.setObjectName("sbcosts")
+        self.sb_costs.setAutoRaise(True)
+        self.sb_costs.setIcon(style.icon("coin", size=16))
+        self.sb_costs.setIconSize(QSize(16, 16))
+        self.sb_costs.setCursor(Qt.PointingHandCursor)
+        self.sb_costs.setToolTip(tr("Costi e preventivo del lavoro"))
+        self.sb_costs.clicked.connect(lambda *_: self.acts["costs"].trigger())
+        # monetina e pulsante del laser in un solo contenitore: le posizioni degli altri pezzi della barra non cambiano
+        left = QWidget()
+        ll = QHBoxLayout(left)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(2)
+        ll.addWidget(self.sb_costs)
+        ll.addWidget(self.sb_machine)
+        sb.addWidget(left)
         self.sb_rotary = QPushButton(tr("⟳ Rotativo attivo"))
         self.sb_rotary.setFlat(True)
         self.sb_rotary.setCursor(Qt.PointingHandCursor)
@@ -1670,6 +1687,8 @@ class MainWindow(QMainWindow):
         e.plates_changed.connect(lambda *_: self._update_job_overlay())  # 0.20.7
         e.plates_changed.connect(lambda *_: self._marks_show())  # 0.23.12: i segni sono del piano del lavoro
         c.edit_text.connect(self._edit_text)
+        c.edit_photo.connect(self._photo_double_click)  # 0.23.17
+        c.tool_lock_changed.connect(lambda n: tool_lock_tab.sync(self, n))  # 0.23.17: linguetta sullo strumento in serie
         c.goto_requested.connect(self.goto_bed)
         c.live_moved.connect(self._live_moved)  # 0.23.9
         c.context_requested.connect(self.open_context_menu)  # 0.18.6: solo nella classica (vedi open_context_menu)
@@ -1879,6 +1898,23 @@ class MainWindow(QMainWindow):
         self.docks["props"].show()
         self.docks["props"].raise_()
         QTimer.singleShot(0, self.props.focus_text)
+
+    def _photo_double_click(self, shape):
+        """0.23.17 (Ale): doppio clic con Selezione su una foto, o su una foto ritagliata con una forma = «Prepara
+        foto». Passa dal comando del menu (stesse condizioni, stessa riga nelle ultime azioni). Su un gruppo qualsiasi
+        non succede niente, come prima; una foto bloccata non si apre (non si modifica per sbaglio)."""
+        if not (isinstance(shape, ImageShape) or self._clip_group_photo_ok([shape])):
+            return
+        if shape.locked:
+            self.statusBar().showMessage(tr("Foto bloccata: sbloccala per prepararla"), 4000)
+            return
+        self.editor.select([shape])
+
+        def apri():  # dopo che il piano ha finito con il doppio clic (il rilascio del tasto non finisce nella finestra)
+            if self.editor.selection == [shape] and self.acts["photo"].isEnabled():
+                self.acts["photo"].trigger()
+
+        QTimer.singleShot(0, apri)
 
     def _set_snap(self, attr, on):
         setattr(self.canvas, attr, on)
@@ -3564,6 +3600,7 @@ class MainWindow(QMainWindow):
                 return False
             tx, ty = lim
         p = self.profile
+        p.area_board_ignored = []  # 0.23.17: chi chiede le misure della scheda torna a seguirla
         if abs(p.travel()[0] - tx) < 0.01 and abs(p.travel()[1] - ty) < 0.01:
             return False
         p.set_travel(float(tx), float(ty))
@@ -5209,6 +5246,8 @@ class MainWindow(QMainWindow):
         if verify:
             self._pending_start = job
             self._pending_plate = plate
+            self._check_lines = list(job.lines)  # 0.23.17: le stesse righe, se la verifica in Wi-Fi va rifatta
+            self._net_recheck = None
             self.laser.start_progress("check")
             if not self.ctl.check_job(job.lines):  # macchina non ferma, riga troppo lunga…: lo dice la barra di stato
                 self._pending_start = None
@@ -5380,9 +5419,92 @@ class MainWindow(QMainWindow):
         if job is None or not job.lines:
             return
         self._pending_start = None
+        self._check_lines = list(job.lines)
+        self._net_recheck = None  # una verifica chiesta a mano è sempre una prima passata
         self.laser.start_progress("check")
         if not self.ctl.check_job(job.lines):
             self.laser.update_running()
+
+    # ------------------------------------------------------------------ 0.23.17 (I): verifica in Wi-Fi
+    @staticmethod
+    def _net_garbled_only(errors):
+        """Tutti gli errori della verifica sono di quelli che lascia una riga arrivata rovinata (error:1, error:2)."""
+        from .. import grbl
+
+        return bool(errors) and all(isinstance(e[2], int) and e[2] in grbl.NET_GARBLED for e in errors)
+
+    @staticmethod
+    def _check_key(errors):
+        """Le righe rifiutate, per confrontare due passate: (numero della riga, riga, codice)."""
+        return {(e[0], str(e[1]).strip(), e[2]) for e in errors}
+
+    def _net_check_again(self, errors, job):
+        """I2: la verifica su una porta di rete è fallita solo con errori «da riga rovinata» ed era la prima passata:
+        da ora una riga per volta, e si rifà la verifica delle STESSE righe, una volta sola. -> True se la rifaccio."""
+        from .. import netport
+
+        lines = getattr(self, "_check_lines", None)
+        if (getattr(self, "_net_recheck", None) is not None or not lines or not netport.is_net(self.ctl.port or "")
+                or not self._net_garbled_only(errors)):
+            return False
+        self.ctl.net_lines = 1
+        self._net_recheck = {"first": self._check_key(errors), "n": len(errors), "job": job, "lines": lines,
+                             "ctx": (self.editor.doc.plate.uid, tuple(s.id for s in self.editor.selection)),
+                             "plate": getattr(self, "_pending_plate", None)}
+        self.ctl.note.emit(f"verifica in rete: {len(errors)} righe rifiutate con error:1/2: la rifaccio una riga per volta")
+        self.statusBar().showMessage(tr("Una riga è arrivata rovinata alla scheda: rifaccio la verifica una riga per "
+                                        "volta"), 10000)
+        self.laser.eta.setText(tr("Rifaccio la verifica…"))
+        # la scheda sta uscendo dalla modalità di prova (reset morbido): le stesse attese della verifica rifatta per G55
+        QTimer.singleShot(1500, lambda: self._net_check_send(3))
+        return True
+
+    def _net_check_send(self, tries):
+        rc = getattr(self, "_net_recheck", None)
+        if rc is None or rc.get("sent"):
+            return
+        ctl = self.ctl
+        ctx = (self.editor.doc.plate.uid, tuple(s.id for s in self.editor.selection))
+        if not ctl.connected or ctl.job_active:
+            self._net_recheck = None
+            self.laser.update_running()
+            return
+        if rc["job"] is not None and ctx != rc["ctx"]:
+            # nel frattempo si è passati a un altro piano (o cambiata la selezione): non parte da solo un lavoro
+            # diverso da quello confermato
+            self._net_recheck = None
+            self.laser.update_running()
+            self.statusBar().showMessage(tr("Il lavoro va riavviato: torna sul piano da incidere e premi di nuovo "
+                                            "Avvia."), 12000)
+            return
+        self._pending_start = rc["job"]
+        self._pending_plate = rc["plate"]
+        self.laser.start_progress("check")
+        if ctl.check_job(rc["lines"]):
+            rc["sent"] = True
+            return
+        self._pending_start = None
+        self.laser.update_running()
+        if tries > 1:  # scheda non ancora pronta (sta uscendo dalla modalità di prova): riprovo fra poco
+            QTimer.singleShot(2500, lambda: self._net_check_send(tries - 1))
+        else:
+            self._net_recheck = None
+
+    def _net_unreliable(self, n1, n2):
+        """I3: due passate, righe rifiutate diverse: le righe sono giuste e arrivano rovinate. Il lavoro non parte."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle(tr("Collegamento Wi-Fi non affidabile"))
+        box.setText(tr("<b>La verifica è fallita due volte, su righe diverse</b> ({0} righe rifiutate la prima volta, "
+                       "{1} la seconda, una riga per volta).<br><br>Le righe del lavoro sono giuste: arrivano rovinate "
+                       "alla scheda. <b>Il lavoro non è stato avviato</b>: una riga rovinata può anche restare valida "
+                       "(una cifra persa) e la scheda la eseguirebbe senza accorgersene.", n1, n2))
+        box.setInformativeText(tr(
+            "Succede con il Wi-Fi disturbato o con disturbi elettrici (pompa dell'aria, compressore, aspiratore sulla "
+            "stessa presa). Collega il laser con il cavo USB; oppure avvicina il laser al router, alimenta pompa e "
+            "compressore da un'altra presa e rifai la verifica."))
+        box.addButton(QMessageBox.Ok)
+        box.exec()
 
     def _check_done(self, errors):
         self.laser.update_running()
@@ -5407,12 +5529,40 @@ class MainWindow(QMainWindow):
                 return
         if errors and any(e[2] == "NO_RISPOSTA" for e in errors):
             self.statusBar().showMessage(tr("La scheda ha smesso di rispondere durante la verifica"), 10000)
+        # 0.23.17 (I, rapporto FLC-20261213-1340-FBC3): in Wi-Fi una riga giusta può arrivare rovinata alla scheda
+        rc = getattr(self, "_net_recheck", None)
+        self._net_recheck = None
         if errors is None:  # Stop, Disconnetti o reset della scheda a metà verifica
             self.laser.eta.setText(tr("Verifica interrotta"))
             self.statusBar().showMessage(tr("Verifica interrotta: il lavoro non è stato avviato"), 6000)
             return
+        if rc is None and errors and self._net_check_again(errors, job):
+            return  # I2: una sola seconda passata, una riga per volta
+        garbled = 0
+        if rc is not None and rc.get("sent"):
+            if not errors:  # I3: la seconda passata è pulita: erano righe rovinate in viaggio
+                garbled = rc["n"]
+                self.ctl.garbled_lines += garbled  # nel rapporto, insieme a quelle rovinate durante un lavoro
+                self.ctl.note.emit(f"verifica in rete: seconda passata pulita ({garbled} righe rovinate alla prima)")
+            elif self._net_garbled_only(errors) and not (self._check_key(errors) & rc["first"]):
+                # I3: ancora errori, ma su righe diverse: il collegamento non è affidabile, il lavoro non parte
+                self.ctl.note.emit(f"verifica in rete: seconda passata con {len(errors)} righe rifiutate, diverse dalla "
+                                   "prima: collegamento non affidabile, lavoro non avviato")
+                self.laser.eta.setText(tr("Verifica: Wi-Fi non affidabile"))
+                self._net_unreliable(rc["n"], len(errors))
+                return
+            else:  # la stessa riga con lo stesso codice (o un altro tipo di errore): è un errore vero, come sempre
+                self.ctl.note.emit("verifica in rete: seconda passata, stessa riga rifiutata: errore vero")
+        if garbled:
+            # la scheda sta uscendo dalla modalità di prova e il suo saluto passa sulla barra di stato: il messaggio
+            # si rimette anche dopo, così resta da leggere
+            msg = tr("Il Wi-Fi ha rovinato {0} righe durante la verifica: rifatta una riga per volta, è passata. Il "
+                     "lavoro parte più lento, una riga per volta. Con il cavo USB non succede.", garbled)
+            self.statusBar().showMessage(msg, 20000)
+            QTimer.singleShot(3000, lambda: self.statusBar().showMessage(msg, 20000))
         if job is not None and not errors:
-            self.statusBar().showMessage(tr("Verifica superata: avvio il lavoro"), 4000)
+            if not garbled:
+                self.statusBar().showMessage(tr("Verifica superata: avvio il lavoro"), 4000)
             plate = getattr(self, "_pending_plate", None)
             # la scheda ha appena fatto il reset del check mode. 0.22.6 (rapporto 08D5): si parte quando è davvero
             # ripartita, non dopo un tempo fisso (una Ortur con GrblHAL ci mette circa 2 s)
@@ -5466,6 +5616,8 @@ class MainWindow(QMainWindow):
             return
         self._pending_start = job if then_start else None
         self._pending_plate = ctx[0]
+        self._check_lines = list(job.lines)  # 0.23.17
+        self._net_recheck = None
         self.laser.start_progress("check")
         if not self.ctl.check_job(job.lines):
             self._pending_start = None
@@ -7235,6 +7387,7 @@ def main(app=None, splash=None):
             splash.wait_min()
         except Exception:  # noqa: BLE001 — la finestra si apre comunque
             _diag.ignored("attesa della schermata d'avvio")
+    startup_guard.note_start(win)  # 0.23.17 (K1): con che cosa si apre davvero la finestra, subito prima di mostrarla
     win.show()
     startup_guard.done()  # 0.18.16: la finestra c'è, l'avvio è finito (il segno dell'avvio in corso si toglie)
     QTimer.singleShot(_banco.GUARD_OK_MS, _banco.guard_ok)  # 0.22.2: il Banco è aperto e regge: via il suo segno

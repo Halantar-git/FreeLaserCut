@@ -105,6 +105,14 @@ class MachineProfile:
     # («Riconosci la macchina → Applica») resta il suo, non quello di partenza del modello
     air_chosen: bool = False
     raw_settings: dict = field(default_factory=dict)
+    # 0.23.17 (Stefano Modena, Falcon A1 Pro, rapporto 9317): corse (X, Y) che la persona ha confermato con «Tengo la
+    # mia area» anche se più grandi dell'area di targa del modello (macchina modificata). [] = mai confermate
+    area_kept: list = field(default_factory=list)
+    # 0.23.17 (riesame della F, problema 1): le corse ($130, $131) che la scheda diceva quando la persona ha scelto
+    # «Usa X × Y» nel cancello delle calibrazioni. Finché la scheda ripete questi valori l'area del profilo resta
+    # quella scelta (prima ogni lettura di «$$» la riportava a quella della scheda, anche a calibrazione partita).
+    # 0 = quell'asse la scheda non l'aveva ancora detto: vale il primo valore che dirà. [] = nessuna scelta
+    area_board_ignored: list = field(default_factory=list)
     # scansione avanti e indietro: [[velocità mm/min, sfasamento mm fra righe di andata e ritorno], ...]
     scan_offsets: list = field(default_factory=list)
     # la scheda non conosce G55 (es. firmware Acmer): il sistema «assoluto» si fa in G54 togliendo il suo offset
@@ -252,33 +260,39 @@ class MachineProfile:
             self.slow_travel = on
 
     @classmethod
-    def from_machine(cls, settings, info_lines=None, base=None):
+    def from_machine(cls, settings, info_lines=None, base=None, hold_area=False):
+        """hold_area (0.23.17): c'è una procedura che muove la testa da sola (calibrazione, allineamento): l'area resta
+        quella con cui è partita, qualunque cosa dica la scheda adesso; il resto delle impostazioni si aggiorna."""
         p = base or cls()
         s = {int(k): v for k, v in settings.items()}
-        p.raw_settings = {str(k): v for k, v in sorted(s.items())}
-        p.source = tr("letto dalla macchina")
-        p.s_max = _f(s, 30, p.s_max)
-        p.s_min = _f(s, 31, p.s_min)
-        p.laser_mode = _f(s, 32, 1) >= 1
-        p.homing = _f(s, 22, 1) >= 1
-        p.soft_limits = _f(s, 20, 0) >= 1
-        p.max_rate_x = _f(s, 110, p.max_rate_x)
-        p.max_rate_y = _f(s, 111, p.max_rate_y)
-        p.accel_x = _f(s, 120, p.accel_x)
-        p.accel_y = _f(s, 121, p.accel_y)
-        p.steps_x = _f(s, 100, p.steps_x)
-        p.steps_y = _f(s, 101, p.steps_y)
-        p.hard_limits = _f(s, 21, 0) >= 1
-        p.junction_dev = _f(s, 11, p.junction_dev)
-        travel_x, travel_y = _f(s, 130, 0), _f(s, 131, 0)
-        from .grbl_codes import travel_ok
+        if s:
+            # 0.23.17 (rapporto 9317): con la risposta a «$$» vuota il profilo non diventa «letto dalla macchina»:
+            # area e impostazioni restano quelle di prima, non verificate sulla scheda
+            p.raw_settings = {str(k): v for k, v in sorted(s.items())}
+            p.source = tr("letto dalla macchina")
+            p.s_max = _f(s, 30, p.s_max)
+            p.s_min = _f(s, 31, p.s_min)
+            p.laser_mode = _f(s, 32, 1) >= 1
+            p.homing = _f(s, 22, 1) >= 1
+            p.soft_limits = _f(s, 20, 0) >= 1
+            p.max_rate_x = _f(s, 110, p.max_rate_x)
+            p.max_rate_y = _f(s, 111, p.max_rate_y)
+            p.accel_x = _f(s, 120, p.accel_x)
+            p.accel_y = _f(s, 121, p.accel_y)
+            p.steps_x = _f(s, 100, p.steps_x)
+            p.steps_y = _f(s, 101, p.steps_y)
+            p.hard_limits = _f(s, 21, 0) >= 1
+            p.junction_dev = _f(s, 11, p.junction_dev)
+            travel_x, travel_y = _f(s, 130, 0), _f(s, 131, 0)
+            from .grbl_codes import travel_ok
 
-        tx, ty = p.travel()  # 0.19.3: $130/$131 sono le corse della macchina, non le misure del piano come si vede
-        if travel_ok(travel_x):  # 0.17.2: un valore non credibile (es. 234500) non diventa il piano
-            tx = travel_x
-        if travel_ok(travel_y):
-            ty = travel_y
-        p.set_travel(tx, ty)
+            tx, ty = p.travel()  # 0.19.3: $130/$131 sono le corse della macchina, non le misure del piano come si vede
+            if travel_ok(travel_x):  # 0.17.2: un valore non credibile (es. 234500) non diventa il piano
+                tx = travel_x
+            if travel_ok(travel_y):
+                ty = travel_y
+            if p.follows_board(travel_x, travel_y) and not hold_area:
+                p.set_travel(tx, ty)
         if any(str(l).startswith(("[VER:", "[OPT:")) for l in info_lines or []):
             # 0.23.15 (rapporto 1FAA): la scheda ha risposto a $I, quindi nome del firmware e della scheda sono quelli
             # che dice adesso. Prima restavano quelli della macchina letta in precedenza: un profilo provato con il
@@ -726,6 +740,65 @@ class MachineProfile:
         p.fix_bed()
         p.set_view_rot(k)
         return p
+
+    def follows_board(self, bx, by):
+        """0.23.17 (riesame della F, problema 1). Le corse che la scheda dice adesso ($130, $131) devono entrare nel
+        profilo? -> False finché la scheda ripete i valori che la persona ha scartato scegliendo «Usa X × Y»
+        (area_board_ignored); un asse che allora non si conosceva prende il primo valore credibile. Se la scheda dice
+        un valore diverso (qualcuno ha cambiato $130/$131, o è un'altra scheda) la scelta decade e si torna a seguirla.
+        I valori non credibili non contano: nel profilo non entrano comunque."""
+        ign = self.area_board_ignored or []
+        if len(ign) != 2:
+            return True
+        try:
+            new = [max(0.0, float(ign[0])), max(0.0, float(ign[1]))]
+        except (TypeError, ValueError):
+            self.area_board_ignored = []
+            return True
+        from .grbl_codes import travel_ok
+
+        for k, b in enumerate((bx, by)):
+            if not travel_ok(b):
+                continue
+            if new[k] <= 0:
+                new[k] = float(b)
+            elif abs(new[k] - float(b)) > 0.01:
+                self.area_board_ignored = []
+                return True
+        self.area_board_ignored = new
+        return False
+
+    AREA_TOL = 5.0  # mm in più sulla targa che si accettano senza chiedere (tolleranze, misure arrotondate)
+
+    def area_overhang(self):
+        """0.23.17: di quanti mm (X, Y) le corse del profilo superano l'area di targa del modello; (0, 0) se non la
+        superano, se il modello non è nel catalogo, per la K40 e se la persona ha confermato queste corse con «Tengo la
+        mia area». Gli assi si confrontano come sono, mai scambiati: uno scambio potrebbe far passare per buona un'area
+        che sull'asse vero è troppo lunga."""
+        if getattr(self, "k40_board", ""):
+            return (0.0, 0.0)
+        nom = self.nominal_area()
+        if not nom:
+            return (0.0, 0.0)
+        tx, ty = (float(v) for v in self.travel())
+        kept = self.area_kept or []
+        try:
+            if len(kept) == 2 and abs(float(kept[0]) - tx) < 0.01 and abs(float(kept[1]) - ty) < 0.01:
+                return (0.0, 0.0)
+        except (TypeError, ValueError):
+            pass
+        return (max(0.0, tx - float(nom[0])), max(0.0, ty - float(nom[1])))
+
+    def area_excess(self, tol=None):
+        """0.23.17 (Stefano Modena, Falcon A1 Pro 358 × 268 con il profilo a 300 × 300: la calibrazione della camera
+        mandava la testa a Y 286, oltre la corsa → finecorsa, allarme 1). Le corse del profilo superano la targa di più
+        di `tol` mm su almeno un asse? -> ((corsa X, corsa Y), (targa X, targa Y)) oppure None (vedi area_overhang)."""
+        ox, oy = self.area_overhang()
+        tol = self.AREA_TOL if tol is None else float(tol)
+        if ox <= tol and oy <= tol:
+            return None
+        nom = self.nominal_area()
+        return tuple(float(v) for v in self.travel()), (float(nom[0]), float(nom[1]))
 
     def nominal_area(self):
         """Area dichiarata dal produttore per il modello del profilo (mm), o None se il modello non è nel catalogo."""

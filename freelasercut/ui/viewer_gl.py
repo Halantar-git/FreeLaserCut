@@ -828,7 +828,8 @@ class GLViewer(QOpenGLWidget):
         prog.setUniformValue("u_eye", _vec(eye))
         prog.setUniformValue("u_light", _vec(self._light))
         prog.setUniformValue1f("u_ground", float(ground))
-        layered = what != "model" and self.sculpture is not None and self.sculpture.style == "layers"
+        layered = (what != "model" and self.sculpture is not None and self.sculpture.style == "layers"
+                   and not getattr(self.sculpture, "apart", lambda: False)())  # 0.23.17: fette staccate, niente righe
         prog.setUniformValue1f("u_lines", float(self.sculpture.thickness) if layered else 0.0)
         self._draw_objects(f, prog, what, sel, eye)
         prog.release()

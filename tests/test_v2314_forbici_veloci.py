@@ -401,7 +401,28 @@ def al_tratto(W=1500, H=1500):
     return 1.0 - arr.astype(float) / 255.0
 
 
-path, info = trace.trace(al_tratto(), 270.0, 270.0, mode="outline", detail=0.5)
+def contorno_di_prima(dark, w_mm, h_mm, detail=0.5, smooth=0.5, min_size_mm=0.3, corner_deg=55.0):
+    """Il «contorno» com'era fino alla 0.23.16 (maschera bianco/nero, punti scelti, curva per i punti). Dalla 0.23.17
+    trace.trace dà curve adattate che non si incrociano più da sole: a questa prova serve proprio il disegno fitto
+    di prima, con i suoi incroci, per misurare le forbici. Le funzioni vecchie sono ancora in core/trace.py."""
+    from PySide6.QtGui import QPainterPath as _QP
+    img, _k = trace.prepare(dark, dark.shape[1] / w_mm)
+    hh, ww = img.shape
+    pxmm = ww / w_mm
+    tol_px = max(0.25, (0.4 * (1 - detail) + 0.02 * detail) * pxmm)
+    mask = trace.mask_of(img, trace.otsu(img), False, despeckle_px=int(round(min_size_mm * 0.25 * pxmm)))
+    out = _QP()
+    for pts in trace.outlines(mask, tol_px, min_area_px=(min_size_mm * pxmm) ** 2, smooth_px=smooth * 0.08 * pxmm):
+        mm = np.empty_like(pts)
+        mm[:, 0] = (pts[:, 0] + 0.5) * (w_mm / ww)
+        mm[:, 1] = h_mm - (pts[:, 1] + 0.5) * (h_mm / hh)
+        if len(mm) > 2 and np.hypot(*(mm[0] - mm[-1])) < 1e-6:
+            mm = mm[:-1]
+        trace._bezier_path(out, mm, True, corner_deg)
+    return out
+
+
+path = contorno_di_prima(al_tratto(), 270.0, 270.0, detail=0.5)
 doc = Document()
 vett = PathShape(path)
 doc.shapes.append(vett)

@@ -5,7 +5,7 @@ import os
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
+    QDialog, QDialogButtonBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMessageBox,
     QPlainTextEdit, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
@@ -181,6 +181,17 @@ class MacroDialog(QDialog):
         for b in (self.b_new, self.b_del, self.b_up, self.b_down):
             bl.addWidget(b)
         left.addLayout(bl)
+        # 0.23.17 (JP, issue #41): per portare le macro su un altro computer
+        fl = QHBoxLayout()
+        self.b_export = QPushButton(tr("Esporta…"))
+        self.b_export.setToolTip(tr("Salva le macro in un file, per usarle su un altro computer"))
+        self.b_export.clicked.connect(lambda *_: self.export_to())
+        self.b_import = QPushButton(tr("Importa…"))
+        self.b_import.setToolTip(tr("Aggiunge le macro di un file: si salvano solo premendo OK"))
+        self.b_import.clicked.connect(lambda *_: self.import_from())
+        fl.addWidget(self.b_export)
+        fl.addWidget(self.b_import)
+        left.addLayout(fl)
         body.addLayout(left)
         right = QVBoxLayout()
         right.addWidget(QLabel(tr("Nome del pulsante")))
@@ -284,6 +295,69 @@ class MacroDialog(QDialog):
             self.items[r], self.items[j] = self.items[j], self.items[r]
             self._fill()
             self.list.setCurrentRow(j)
+
+    def export_to(self, path=None):
+        """Le macro della finestra (anche quelle non ancora salvate) in un file .flcmacros. -> percorso o None."""
+        if path is None:
+            if os.environ.get("FLC_NO_DIALOGS"):
+                return None
+            path, _ = QFileDialog.getSaveFileName(self, tr("Esporta le macro"), tr("macro") + M.FILE_EXT,
+                                                  tr("Macro di FreeLaserCut (*{0})", M.FILE_EXT))
+        if not path:
+            return None
+        if not path.lower().endswith(M.FILE_EXT):
+            path += M.FILE_EXT
+        try:
+            from .. import safe_write
+
+            safe_write.write_text(path, M.export_text(self.items))
+        except OSError as exc:
+            self.note.setText(tr("Non riesco a salvare il file: {0}", exc))
+            return None
+        n = len([m for m in self.items if M.clean_name(m["name"])])
+        self.note.setText(tr("Esportate {0} macro.", n))
+        return path
+
+    def import_from(self, path=None):
+        """Aggiunge le macro di un file: controllate come quando si scrivono, nella finestra ma non salvate finché non
+        si preme OK. Niente parte verso la macchina. -> testo dell'esito."""
+        if path is None:
+            if os.environ.get("FLC_NO_DIALOGS"):
+                return ""
+            path, _ = QFileDialog.getOpenFileName(self, tr("Importa le macro"), "",
+                                                  tr("Macro di FreeLaserCut (*{0});;Tutti i file (*)", M.FILE_EXT))
+        if not path:
+            return ""
+        try:
+            size = os.path.getsize(path)
+            with open(path, "rb") as fh:
+                raw = fh.read(M.MAX_FILE + 1) if size <= M.MAX_FILE else b"x" * (M.MAX_FILE + 1)
+        except OSError as exc:
+            msg = tr("Non riesco a leggere il file: {0}", exc)
+            self.note.setText(msg)
+            return msg
+        res = M.import_data(raw, self.items)
+        if res["error"]:
+            self.note.setText(res["error"])
+            if not os.environ.get("FLC_NO_DIALOGS"):
+                QMessageBox.warning(self, tr("Macro"), res["error"])
+            return res["error"]
+        first = len(self.items)
+        self.items.extend(res["added"])
+        self._fill()
+        if res["added"]:
+            self.list.setCurrentRow(first)
+        msg = [tr("Importate {0} macro: si salvano premendo OK.", len(res["added"]))]
+        if res["discarded"]:
+            msg.append(tr("Scartate perché sbagliate: {0}.", "; ".join(f"«{n}» ({why})" for n, why in
+                                                                        res["discarded"][:6])))
+        if res["over"]:
+            msg.append(tr("{0} non entrano: al massimo {1} macro.", res["over"], M.MAX_MACROS))
+        text = " ".join(msg)
+        self.note.setText(text)
+        if (res["discarded"] or res["over"]) and not os.environ.get("FLC_NO_DIALOGS"):
+            QMessageBox.information(self, tr("Macro"), text)
+        return text
 
     def problems(self):
         """Elenco dei problemi che impediscono di salvare (nome vuoto, comandi sbagliati)."""

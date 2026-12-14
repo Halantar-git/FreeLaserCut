@@ -543,6 +543,11 @@ class Sculpture:
     mesh: Mesh
     pieces: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
+    spacing: float = 0.0  # 0.23.17: a strati, distanza fra le fette (0 = uguale allo spessore: fette da incollare)
+
+    def apart(self):
+        """0.23.17: fette staccate (a strati con la distanza più grande dello spessore), per esempio le centine."""
+        return self.style == "layers" and self.spacing > self.thickness + 1e-9
 
     def size(self):
         lo, hi = self.mesh.bounds()
@@ -567,18 +572,27 @@ def _tick(tick, done, total):
         raise InterruptedError
 
 
-def layered(mesh, thickness=3.0, min_area=None, tick=None):
-    """Fette orizzontali: una ogni `thickness` mm, presa a metà dello strato."""
+def layered(mesh, thickness=3.0, min_area=None, tick=None, spacing=None):
+    """Fette orizzontali: una ogni `thickness` mm, presa a metà dello strato.
+    0.23.17 (JP, issue del 12/12/2026: centine di balsa di un'ala ogni 50–100 mm): con `spacing` più grande dello
+    spessore le fette sono staccate, una ogni `spacing` mm, ognuna spessa `thickness` e centrata sul suo taglio; niente
+    segni della fetta sopra (non si incollano una sull'altra). `spacing` None o non più grande dello spessore = come
+    prima, identico."""
     t = float(thickness)
     if t < 0.5:
         raise ValueError(tr("Lo spessore del materiale deve essere almeno 0,5 mm."))
+    gap = float(spacing) if spacing is not None else t
+    if not math.isfinite(gap):
+        raise ValueError(tr("La distanza fra le fette non è un numero valido."))
+    apart = gap > t + 1e-9
+    step = gap if apart else t
     lo, hi = mesh.bounds()
-    n = max(1, int(round((hi[2] - lo[2]) / t)))
+    n = max(1, int(round((hi[2] - lo[2]) / step)))
     if n > MAX_PIECES:
         raise ValueError(tr("Servirebbero {0} strati: al massimo {1}. Usa un materiale più spesso o una scultura "
                             "più bassa.", n, MAX_PIECES))
     min_area = min_area if min_area is not None else max(4.0, t * t)
-    sc = Sculpture("layers", t, mesh)
+    sc = Sculpture("layers", t, mesh, spacing=gap if apart else 0.0)
     layers = []
     info = {}
     for i in range(n):
@@ -590,14 +604,15 @@ def layered(mesh, thickness=3.0, min_area=None, tick=None):
     for i, isls in enumerate(layers):
         _tick(tick, n + i, 2 * n)
         isls = sorted(isls, key=lambda s: -s.area())
-        above = layers[i + 1] if i + 1 < len(layers) else []
+        above = layers[i + 1] if i + 1 < len(layers) and not apart else []  # staccate: niente fetta sopra
         for k, isl in enumerate(isls):
             name = f"{i + 1}" + (_letters(k) if len(isls) > 1 else "")
             guides = []
             for up in above:  # contorno della fetta sopra, solo la parte che sta su questa
                 for r in _clip_rings(up.rings, isl.rings):
                     guides.append(r)
-            pc = Piece(name, "layer", isl, lo[2] + i * t, guides, order)
+            base = lo[2] + (i + 0.5) * (hi[2] - lo[2]) / n - t / 2 if apart else lo[2] + i * t
+            pc = Piece(name, "layer", isl, base, guides, order)
             # il nome dove appoggia la fetta sopra: dopo l'incollaggio non si vede
             cover = _intersect(isl, above)
             spot = max((label_point(c) for c in cover), key=lambda q: q[1], default=None) if cover else None

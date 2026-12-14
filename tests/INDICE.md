@@ -1,9 +1,9 @@
 # Prove automatiche di FreeLaserCut, per area
 
 Generato da `tests/run_tests.py` (non modificare a mano): ogni suite sta nell'area della sua descrizione.
-Suite: 527. Lancio completo: `python tests/run_tests.py`; una sola: `python tests/<file> [banco]`.
+Suite: 550. Lancio completo: `python tests/run_tests.py`; una sola: `python tests/<file> [banco]`.
 
-## Wi-Fi, rete e telefono (29)
+## Wi-Fi, rete e telefono (31)
 
 - `test_v110.py`: Guardia fiamme, taratura da foto del test, controllo dal telefono
 - `test_v120.py`: Laser in Wi-Fi, copie delle impostazioni della scheda, 39 modelli pronti
@@ -34,8 +34,10 @@ Suite: 527. Lancio completo: `python tests/run_tests.py`; una sola: `python test
 - `test_v237_richiesta_laser.py`: «Il tuo laser non c'è? Chiedi di aggiungerlo…» (Michele V.): richiesta di un modello nuovo dall'elenco dei modelli e dal menu Aiuto, testo che parte mostrato prima, dati della scheda senza rete né porte, invio con il ricevitore dei rapporti, mail già scritta, traduzioni, difetti rimessi apposta
 - `test_v2311_nano_duo.py`: Galvo in prova: Longer Nano Duo (rapporto FDBB): voce solo con le funzioni in prova, riconoscimento dalla scheda, M98/M99, avviso infrarosso, dati della rete nascosti nel rapporto, guasti voluti
 - `test_v2315_rapporto_rete.py`: 0.23.15: i dati della rete Wi-Fi non entrano nel rapporto per l'assistenza né in un profilo condiviso. diag.sanitize toglie il valore delle impostazioni di rete della scheda ($50–$59; GrblHAL $70–$79 e $300–$399) da riassunto, lettura di $$, copie della scheda, registro e diari, e il nome della rete dai messaggi; l'esportazione del profilo non le scrive e l'importazione le scarta. Le altre impostazioni restano; guasto voluto
+- `test_v2317_wifi_verifica.py` (classica): 0.23.17, I (rapporto FBC3): in Wi-Fi una riga arrivata rovinata durante la Verifica non blocca più il lavoro. Riga rifiutata nel registro; in rete, solo con error:1 o 2, la verifica si rifà una volta, una riga per volta; pulita → il lavoro parte a una riga per volta; stessa riga → errore vero; righe diverse → collegamento non affidabile e niente parte. Cavo: nessuna ripetizione e righe identiche; G55, Stop e Disconnetti a metà, risposte perse, «$C» rovinato, selezione cambiata; guasti messi apposta
+- `test_v2317_wifi_verifica.py` (Banco): Verifica in Wi-Fi con una riga rovinata, nell'interfaccia Banco
 
-## Telecamera e guardia fiamme (31)
+## Telecamera e guardia fiamme (32)
 
 - `test_v107.py`: Telecamera: la scelta si ricorda, «Nessuna» non accende la webcam
 - `test_v111.py`: Fiamma con il cuore bianco, nomi sotto i comandi
@@ -68,6 +70,7 @@ Suite: 527. Lancio completo: `python tests/run_tests.py`; una sola: `python test
 - `test_v2315_camera_testa_piani_piccoli.py`: 0.23.15, issue #35 (piano 130 × 140): zona sicura per i movimenti automatici delle calibrazioni della testa (margine = $27 + 1 mm, almeno 1,5); griglia e centro scelti perché ogni puntino stia nella zona sicura e sul cartone (matrice di 6 piani × 3 camere × 9 partenze; piani grandi identici a prima); zone coperte riconosciute dai puntini che mancano in tutte le foto (dati veri del rapporto EAB4, puntini persi a caso, riflesso in una foto sola); nel simulatore il caso del rapporto con la sua camera e un pezzo che cambia luce: nessun punto comandato fuori dalla zona sicura; «Controlla» con una frase e un numero per prova, spostamenti dentro la zona sicura e fuori dalle zone coperte; guasti voluti
 - `test_v2316_lotto_1112.py`: 0.23.16, rapporti dell'11/12: Testo variabile con un codice QR variabile; comandi scelti della barra su una riga loro quando la finestra è stretta; camera del piano nera o troppo piccola detta prima di calibrare, zona coperta dalla calibrazione scritta nello stato; Vettorizza con zoom, spostamento e «Solo una zona»; connessioni chiuse non toccate (ricevitore MakerHub e collegamento con Claude); catalogo TOOCAA L2, Longer Ray5 MiniS, Laservii M1s; traduzioni; guasti voluti
 - `test_v2316_menu_laser.py`: 0.23.16 (Ale): menu Laser in sottomenu (Materiali, Livelli, Sicurezza, Telecamere, Ore costi e manutenzione, Configurazione della macchina): 18 righe invece di 31, comandi di ogni lavoro in vista nello stesso ordine, nessuna azione persa o doppia, scorciatoie agganciate alla finestra, ricerca dei comandi con il percorso nuovo, ogni percorso «Laser → …» scritto nel programma, in Lucio, nelle traduzioni, nel README e nella guida esiste nel menu vero; guasti voluti
+- `test_v2317_area_riesame.py` (classica): 0.23.17, F dopo il riesame: «Usa X × Y» regge alle riletture di «$$» (anche quella che la calibrazione fa da sola con i motori alimentati da fermi) e l'area resta ferma durante una procedura; «Allinea con la camera della testa» passa dal cancello e resta nella zona sicura (posizioni misurate sul simulatore con finecorsa vero); profilo rinominato che tiene il modello riconosciuto; parcheggio delle prove di materiale senza domanda e senza spostamento se l'area è in eccesso; guasti messi apposta
 
 ## Nesting e piani di lavoro (17)
 
@@ -108,7 +111,7 @@ Suite: 527. Lancio completo: `python tests/run_tests.py`; una sola: `python test
 - `test_v2313_tutorial8.py`: Frasi rimaste in italiano viste nel Tutorial 8: prima riga della finestra di avvio (tempo, misure, righe) e nomi dei materiali dell'Anteprima, aperte davvero in en/es/fr/pt/de; guasti voluti
 - `test_v2315_lucio_schede.py`: 0.23.15: le tre schede nuove di Lucio (spostare il test materiale, ripassare il contorno dopo il riempimento, linea dritta e attaccata al bordo) nelle tre lingue: domande vere, comandi citati che esistono e con il nome giusto in ogni lingua, parole senza senso; guasto voluto
 
-## Foto e immagini (53)
+## Foto e immagini (59)
 
 - `test_v10.py`: Foto veloci, Prepara foto, foto in linee e riempimento, prova foto
 - `test_v102.py`: Anteprima che non copre la foto, zoom a punti veri in Prepara foto
@@ -163,8 +166,14 @@ Suite: 527. Lancio completo: `python tests/run_tests.py`; una sola: `python test
 - `test_v2315_linea_guide_bordi.py`: 0.23.15, due richieste di un utente: nello strumento Linea, tenendo Maiusc, una guida tratteggiata mostra la direzione a passi di 45° (il punto resta quello di prima, confronto numerico con il conto della 0.23.14); i nodi si attaccano anche al bordo delle forme, a squadra dall'ultimo nodo e, con Maiusc, dove la guida incontra il bordo; mai alle foto; griglia, Alt, gruppi, forme nascoste e pesanti, tempi; scheda d'aiuto nelle cinque lingue; guasti voluti
 - `test_v2315_tempo_ripresa.py`: 0.23.15, rapporto 111C (Thor): dopo un riavvio del PC la ripresa di una foto mostrava «restante ~122 ore». Senza la stima riga per riga il ritmo si misura sulla seconda metà delle righe fatte (l'avvio non entra nel conto) e un numero molto sopra il calcolo scende senza il limite dei 4 secondi al secondo. Caso del rapporto con i suoi numeri, matrice coda × raffiche × avvio × ritmo (72 casi), righe di durata diversa, pausa, lavori piccoli, stima sbagliata di 20 volte, lavori normali identici a prima, lavoro vero interrotto, riaperto e ripreso sul simulatore; guasti voluti
 - `test_v2316_negativo_trasparente.py`: 0.23.16, Giuseppe: la foto passata da «Prepara foto» tiene la trasparenza (sfondo trasparente o tolto, fuori dalla forma, bordo sfumato), così il negativo non incide più lo sfondo; matrice normale/negativo × punti/grigi; G-code identico per le foto piene e per le forme nette a negativo spento, tono per mm² uguale sul bordo sfumato; progetto salvato e riaperto; anteprima delle linee composta sul bianco; guasti voluti
+- `test_v2317_vettorizza.py` (classica): Vettorizza immagine, contorno fedele (Ale): bordo letto dentro il pixel, macchie tolte per area (i tratti sottili restano), spigoli veri a punta, poche curve adattate; scarto dal disegno vero, tratti sottili, nodi e incroci misurati su immagine sfumata, bianco/nero e JPEG a 1000 e 500 punti e confrontati con la 0.23.16; regolazioni, zona, inverti, senza numba, tempi, foto → vettori; guasti messi apposta
+- `test_v2317_vettorizza.py` (Banco): Lo stesso con la finestra «Vettorizza immagine» nel Banco
+- `test_v2317_foto_doppio_clic_serie.py` (classica): Doppio clic sulla foto = Prepara foto (anche ritagliata con una forma; testo, forme e gruppi come prima; foto bloccata no) e linguetta sul pulsante dello strumento di disegno usato in serie (Ale): gesti veri sul piano e sui pulsanti, colore dei pixel, guasti messi apposta
+- `test_v2317_foto_doppio_clic_serie.py` (Banco): Lo stesso nel Banco (pulsanti dell'isola)
+- `test_v2317_natale.py` (classica): Schermata d'avvio natalizia dal 1/12/2026 al 6/1/2027 (Ale): cappello sull'icona e neve sulle lettere, dal 7 gennaio torna da sola quella di sempre; date, immagine (fondo trasparente, orlo pulito, scritta ufficiale con la sola neve aggiunta), schermata disegnata identica fuori stagione e, in stagione, fuori da icona e cime delle lettere, immagine che manca o rovinata, guasti messi apposta
+- `test_v2317_lucio_schede.py`: 0.23.17: sei schede nuove di Lucio (doppio clic sulla foto, centine della Scultura 3D, K40 con le linee veloci, macro su un altro computer, costi dal disegno e monetina, calibrazione contro il finecorsa) nelle tre lingue; guasto messo apposta
 
-## Lavoro e G-code (91)
+## Lavoro e G-code (93)
 
 - `test_gcode.py`: Generatore G-code (eseguito sul simulatore)
 - `test_controller.py`: Controller: verifica, errori, override, ripresa, fire
@@ -257,8 +266,10 @@ Suite: 527. Lancio completo: `python tests/run_tests.py`; una sola: `python test
 - `test_v2316_contorno_stop.py`: 0.23.16, Stefano Modena (Falcon): il Contorno si ferma quando si vuole. Nella Classica lo Stop del pannello Laser è attivo mentre la testa si muove o è ferma a metà anche fuori da un lavoro (contorno a laser spento e con il laser, jog, homing, pausa, porta), Avvia, Contorno e Verifica grigi intanto, Puntino e Lucciola sempre usabili; Stop a metà ferma la testa con il laser spento e senza righe rimaste; i tasti tornano come prima; guasti voluti
 - `test_v2316_contorno_stop.py` (Banco): Contorno che si ferma, nell'interfaccia Banco: «Contorno» diventa «Ferma» mentre la testa gira fuori da un lavoro
 - `test_v2316_raffreddamento.py`: 0.23.16 (richiesta su YouTube): pause di raffreddamento nei lavori lunghi. Regolazioni della macchina (profili vecchi spenti, valori nei limiti, galvo escluso); stato del laser lungo le righe e punto sicuro (anche con $32=0); ripresa che rimette modo, potenza, movimento e aria senza accendere il laser fermo (modello delle regole di GRBL in modalità laser); sul simulatore: pausa in un punto sicuro, M5 S0 e M9, nessuna riga del lavoro in pausa, ripresa da sola, percorso inciso identico, la pausa non conta come riga; niente pausa a meno di 2 minuti dalla fine; comando in pausa = ripresa manuale; Stop in pausa; testa da parte e ritorno; finestra con il conto alla rovescia; guasti voluti
+- `test_v2317_centine_k40.py` (classica): Scultura 3D a strati con «Una fetta ogni … mm» (JP: centine di un'ala; uguale allo spessore = identico a prima) e avviso K40 per le linee oltre i 50 mm/s (Luca): calcolo, finestra, G-code identico, avviso che non blocca, guasti messi apposta
+- `test_v2317_costi_disegno.py` (classica): 0.23.17, E (Ale): costi presi dal disegno. Pezzi contati (contorni chiusi da tagliare, fori e scritte esclusi), resa, watt alla presa stimati per i diodi (tabella dei produttori); segno auto/stimato, a mano che resta, ↺; preventivi e archivi della 0.23.16; «Mostra i pezzi»; G-code identico; monetina in basso a sinistra con clic vero; guasti messi apposta
 
-## Macchina, connessione e profili (105)
+## Macchina, connessione e profili (112)
 
 - `test_v104.py`: Rapporto per l'assistenza, registro della comunicazione, installatore
 - `test_v122.py`: Assi invertibili, velocità in mm/s, MKS DLC32
@@ -365,6 +376,13 @@ Suite: 527. Lancio completo: `python tests/run_tests.py`; una sola: `python test
 - `test_v2316_raffreddamento_righe.py`: 0.23.16, pause di raffreddamento nei pannelli: riga di sola lettura nel pannello Laser e nel Banco (spenta, accesa, cambiata, galvo, cambio di macchina, «Cambia…»), pause che restano contro una simulazione passo passo in tutti gli stati, «+ N pause» nel tempo che manca e nell'ora della fine; guasti voluti
 - `test_v2316_pausa_ferma.py`: 0.23.16 (riesame): durante una pausa del lavoro nessuna riga del lavoro parte senza Riprendi; un comando mandato in pausa («Z su», console) passa davanti e parte subito; a Riprendi la testa spostata torna in X e Y a laser spento, il movimento in vigore torna quello di prima, la Z resta; pausa senza spostamenti senza righe in più; Stop in pausa; guasti voluti
 - `test_v2316_raffreddamento_k40.py`: 0.23.16 (riesame 2): le righe della pausa e della ripresa (G0 e G1 senza assi, S da sola, modo a potenza zero, ritorno in coordinate macchina) passano dal ponte della K40: «ok» per ognuna, nessun tratto bruciato, e dopo la ripresa la riga incisa brucia come prima (K40 finta)
+- `test_v2317_lotto_1212.py` (Banco): 0.23.17, rapporti del 12/12: la finestra del Banco non si allarga più oltre lo schermo (pillola dello stato, nome del progetto e ricerca che si accorciano; larghezza minima fissa e sotto 1024 px in 6 lingue, stati, posizioni della testa, nomi lunghi, Officina); catalogo Elegoo Phecda 10W / 20W e AlgoLaser DIY KIT 5W / 10W; «Forse c'è già» trova la CNC 3018 scritta come marca e le marche staccate; sito; guasti voluti
+- `test_v2317_lotto_1212.py` (classica): Rapporti del 12/12: catalogo e «Forse c'è già», nell'interfaccia Classica
+- `test_v2317_area_calibrazioni.py` (classica): 0.23.17, F (Stefano Modena, Falcon A1 Pro, rapporto 9317): area del profilo più grande della macchina. Oltre 5 mm in più su un asse nessuna calibrazione che muove la testa parte senza una scelta («Usa l'area di targa» / «Tengo la mia area», ricordata); fino a 5 mm i movimenti restano dentro la targa (posizioni misurate sul simulatore con finecorsa vero); allarme 1 durante la calibrazione → messaggio con la causa, niente salvato, laser spento; «$$» vuoto non fa più un profilo «letto dalla macchina»; guasti messi apposta
+- `test_v2317_area_calibrazioni.py` (Banco): Area del profilo più grande della macchina, nell'interfaccia Banco
+- `test_v2317_macro_esporta.py` (classica): 0.23.17, H (JP, issue #41): macro esportate e importate (.flcmacros). Andata e ritorno identica; file rovinati, grandi, di altro tipo o di versione futura; nomi doppi «(2)»; mai oltre 12; macro sbagliate scartate e nominate; laser e impostazioni chiedono conferma come prima; salvate solo con OK; niente alla macchina; guasti messi apposta
+- `test_v2317_macro_esporta.py` (Banco): Macro esportate e importate, nell'interfaccia Banco
+- `test_v2317_forse_ce_gia.py`: 0.23.17, L (rapporti del 13/12): «Forse c'è già» con il punteggio senza ruoli. Catalogo intero che ritrova sé stesso in cinque modi di scrivere, casi veri riscritti, negativi (marca inventata, codice assente, solo potenza o marca), caratteri strani, caselle lunghissime, sotto i 5 ms; guasti messi apposta
 
 ## Disegno e modifica (45)
 
@@ -414,7 +432,7 @@ Suite: 527. Lancio completo: `python tests/run_tests.py`; una sola: `python test
 - `test_v2314_forbici_veloci.py` (Banco): Forbici svelte, nell'interfaccia Banco
 - `test_v2315_linea_guide_bordi.py` (Banco): Guida e bordi dello strumento Linea, nell'interfaccia Banco
 
-## Interfaccia (117)
+## Interfaccia (122)
 
 - `test_v06.py`: Lingue: inglese, italiano, spagnolo, francese, portoghese, tedesco
 - `test_v07.py`: Interfaccia Banco: ricerca comandi, strati, percorso, menu radiale, cabina, Officina
@@ -533,6 +551,11 @@ Suite: 527. Lancio completo: `python tests/run_tests.py`; una sola: `python test
 - `test_v2316_pausa_ferma.py` (Banco): Pausa che non riparte da sola, nell'interfaccia Banco
 - `test_v2316_menu_laser.py` (Banco): Menu Laser in sottomenu, nell'interfaccia Banco
 - `test_v2316_raffreddamento.py` (Banco): Pause di raffreddamento, nell'interfaccia Banco
+- `test_v2317_natale.py` (Banco): Lo stesso avviando la prova come Banco (la schermata d'avvio non dipende dall'interfaccia)
+- `test_v2317_costi_disegno.py` (Banco): Costi presi dal disegno e monetina, nell'interfaccia Banco
+- `test_v2317_riga_avvio.py` (classica): 0.23.17, K1 (rapporto 9A10): riga «finestra aperta con» subito prima di win.show(): interfaccia usata davvero (anche il ripiego della guardia), schermi con misure e scala, Officina sul secondo monitor, pannelli ripristinati o no, Qt e piattaforma; niente dati personali; guasto messo apposta
+- `test_v2317_riga_avvio.py` (Banco): Riga d'avvio, con il Banco
+- `test_v2317_area_riesame.py` (Banco): F dopo il riesame, nell'interfaccia Banco
 
 ## Avvio, installazione, aggiornamenti e assistenza (17)
 

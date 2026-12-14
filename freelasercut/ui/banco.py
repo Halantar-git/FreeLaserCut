@@ -406,6 +406,148 @@ class _ElideLabel(QLabel):
             super().setText(t)
 
 
+class _TitleLabel(_ElideLabel):
+    """0.23.17: il nome del progetto nella barra in alto del Banco. Larga quanto il nome, ma al massimo MAX_W; un nome
+    più lungo finisce con «…» (intero nel suggerimento) invece di togliere spazio alla ricerca e allargare la finestra."""
+
+    MAX_W = 280
+
+    def __init__(self, name=None):
+        super().__init__("", name)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
+
+    def set_full(self, t):
+        self.fulltext = t or ""
+        self.setToolTip(self.fulltext)
+        self._elide()
+        self.updateGeometry()
+
+    def text(self):  # noqa: D401 — il nome intero
+        return self.fulltext
+
+    def sizeHint(self):
+        return QSize(min(self.fontMetrics().horizontalAdvance(self.fulltext) + 4, self.MAX_W),
+                     super().sizeHint().height())
+
+
+class _ElideButton(QPushButton):
+    """0.23.17 (rapporti C769 e 4D6C): un pulsante della barra in alto che non allarga mai la finestra. La larghezza
+    minima è fissa (min_w), quella desiderata è fissa anch'essa (pref_w, o quella del testo intero se manca): così né il
+    testo che cambia né la lingua spostano gli altri pulsanti o allargano la finestra. Se il testo non ci sta finisce
+    con «…» e il testo intero va nel suggerimento. text() restituisce sempre il testo intero."""
+
+    PAD = 30  # imbottitura del foglio di stile (12 + 12), bordo e un margine: la larghezza utile per il testo
+
+    def __init__(self, text="", min_w=110, pref_w=None, tip="", short=""):
+        super().__init__()
+        heartbeat.beat()
+        self._full = ""
+        self._short = short  # testo più corto da provare prima di accorciare con «…»
+        self._min_w = min_w
+        self._pref_w = pref_w
+        self._tip = tip
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        self.setText(text)
+
+    def text(self):  # noqa: D401 — il testo intero, anche quando sul pulsante si vede accorciato
+        return self._full
+
+    def setText(self, t):
+        self._full = t or ""
+        self._refresh()
+
+    def _variants(self):
+        return [self._full] + ([self._short] if self._short else [])
+
+    def _fits(self, t, avail):
+        return self.fontMetrics().horizontalAdvance(t) <= avail
+
+    def _refresh(self):
+        avail = self.width() - self.PAD - (self.iconSize().width() + 6 if not self.icon().isNull() else 0)
+        shown = self._full
+        if self.isVisible() and avail > 0 and not self._fits(self._full, avail):
+            shown = None
+            for v in self._variants()[1:]:
+                if self._fits(v, avail):
+                    shown = v
+                    break
+            if shown is None:
+                shown = self._elided(avail)
+        if shown != super().text():
+            super().setText(shown)
+        tip = self._tip if shown == self._full else (self._full + ("\n" + self._tip if self._tip else ""))
+        if tip != self.toolTip():
+            self.setToolTip(tip)
+
+    def _elided(self, avail):
+        return self.fontMetrics().elidedText(self._short or self._full, Qt.ElideRight, max(0, avail))
+
+    def set_base_tip(self, t):
+        self._tip = t
+        self._refresh()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._refresh()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._refresh()
+
+    def _hint_h(self):
+        return super().sizeHint().height()
+
+    def sizeHint(self):
+        w = self._pref_w() if callable(self._pref_w) else self._pref_w
+        if w is None:
+            w = self.fontMetrics().horizontalAdvance(self._full) + self.PAD + \
+                (self.iconSize().width() + 6 if not self.icon().isNull() else 0)
+        return QSize(max(int(w), self._min_w), self._hint_h())
+
+    def minimumSizeHint(self):
+        return QSize(self._min_w, self._hint_h())
+
+
+class _StatusPill(_ElideButton):
+    """0.23.17: la pillola dello stato della macchina nel Banco. Fino alla 0.23.16 il suo testo (nome della macchina,
+    stato e posizione della testa) ne fissava la larghezza minima, e con essa quella della finestra: dopo l'homing,
+    più la testa era lontana dall'origine più la finestra si allargava, fino a uscire dagli schermi da 1366 px.
+    Ora la larghezza è fissa; se non ci sta tutto si toglie prima la posizione, poi si accorcia il nome della
+    macchina; lo stato resta sempre intero."""
+
+    def __init__(self, tip=""):
+        super().__init__("", min_w=120, pref_w=self._pref, tip=tip)
+
+    def _pref(self):
+        ref = "●  " + "n" * 18 + " · " + tr("Pronta") + "   X -000.0  Y -000.0"
+        return self.fontMetrics().horizontalAdvance(ref) + self.PAD
+
+    def setText(self, t):
+        self._parts = None
+        super().setText(t)
+
+    def set_status(self, lead, name, state, pos=""):
+        """lead: «●  »; name: nome della macchina; state: stato in parole; pos: «   X …  Y …» o vuoto."""
+        self._parts = (lead, name, state, pos)
+        super().setText(f"{lead}{name} · {state}{pos}")
+
+    def _variants(self):
+        if not self._parts:
+            return [self._full]
+        lead, name, state, pos = self._parts
+        return [self._full, f"{lead}{name} · {state}"]
+
+    def _elided(self, avail):
+        if not self._parts:
+            return super()._elided(avail)
+        lead, name, state, _pos = self._parts
+        fm = self.fontMetrics()
+        rest = fm.horizontalAdvance(f"{lead} · {state}")
+        if avail - rest >= fm.horizontalAdvance("M…"):
+            return f"{lead}{fm.elidedText(name, Qt.ElideRight, avail - rest)} · {state}"
+        return fm.elidedText(f"{lead}{state}", Qt.ElideRight, avail)
+
+
 def _chip(text, fn=None, tip=None):
     b = QPushButton(text)
     b.setObjectName("bcChip")
@@ -2311,29 +2453,28 @@ class Banco(QObject):
         h.addWidget(logo)
         col = QVBoxLayout()
         col.setSpacing(0)
-        self.proj = _label("", "bcTitle")
+        self.proj = _TitleLabel("bcTitle")
         self.proj_sub = _label("", "bcMuted")
         self.proj_sub.setFont(style.ui_font(7.5))
         col.addWidget(self.proj)
         col.addWidget(self.proj_sub)
         left = QWidget()
         left.setLayout(col)
-        left.setMinimumWidth(220)
+        left.setMinimumWidth(120)  # 0.23.17: era 220; il nome lungo del progetto si accorcia
         h.addWidget(left)
         h.addStretch(1)
-        self.search = QPushButton(tr("Cosa vuoi fare? Cerca tra tutti i comandi…") + "      Ctrl+F")
+        self.search = _ElideButton(tr("Cosa vuoi fare? Cerca tra tutti i comandi…") + "      Ctrl+F", min_w=150,
+                                   short=tr("Cosa vuoi fare? Cerca tra tutti i comandi…"))
         self.search.setObjectName("bcSearch")
         self.search.setIcon(style.icon("zoom_in", tc("#94A0B8")))
         self.search.setCursor(Qt.PointingHandCursor)
-        self.search.setMinimumWidth(420)
-        self.search.setMaximumWidth(560)
+        self.search.setMaximumWidth(560)  # 0.23.17: niente più minimo di 420 px, si accorcia con «…»
         self.search.clicked.connect(self.open_palette)
-        h.addWidget(self.search, 2)
+        h.addWidget(self.search)  # 0.23.17: senza fattore 2, prima arriva alla sua misura, poi lo spazio va ai lati
         h.addStretch(1)
-        self.pill = QPushButton()
+        self.pill = _StatusPill(tr("Clic: connetti / disconnetti il laser"))
         self.pill.setObjectName("bcPill")
         self.pill.setCursor(Qt.PointingHandCursor)
-        self.pill.setToolTip(tr("Clic: connetti / disconnetti il laser"))
         self.pill.clicked.connect(lambda: win.toggle_connection())
         h.addWidget(self.pill)
         self.b_off = QPushButton(tr("Officina"))
@@ -2374,7 +2515,7 @@ class Banco(QObject):
     def _update_project(self, *_):
         d = self.win.editor.doc
         name = os.path.basename(d.path) if d.path else d.name
-        self.proj.setText(name)
+        self.proj.set_full(name)
         self.proj_sub.setText(tr("modifiche non salvate") if self.win.editor.dirty else
                               (tr("salvato") if d.path else tr("nuovo progetto")))
 
@@ -2395,14 +2536,15 @@ class Banco(QObject):
             state = "Muta" if getattr(self.win, "_scheda_muta", False) else "Attesa"
         pos = st.get("MPos") if isinstance(st, dict) else None
         name = getattr(self.win.profile, "name", "")
-        txt = f"●  {name} · {stato_testo(ctl, state)}"  # 0.23.11: «· simulatore» quando non è il laser vero
+        ptxt = ""
         if pos:
             try:
                 bx, by = self.win.profile.to_bed(pos[0], pos[1])
-                txt += f"   X {bx:.1f}  Y {by:.1f}"
+                ptxt = f"   X {bx:.1f}  Y {by:.1f}"
             except Exception:  # noqa: BLE001
                 pass
-        self.pill.setText(txt)
+        # 0.23.11: «· simulatore» quando non è il laser vero. 0.23.17: la pillola non allarga più la finestra
+        self.pill.set_status("●  ", name, stato_testo(ctl, state), ptxt)
         col = {"Alarm": ("#3A1418", "#E5484D", "#FFD9DA"), "Run": ("#3A1D08", ORANGE, "#FFD3B3"),
                "Hold": ("#3A2A0A", "#F5A524", "#FFE8B8"), "Muta": ("#3A2A0A", "#F5A524", "#FFE8B8"),
                "Attesa": ("#161B26", "#2A3550", "#C9D3E6")}.get(state, ("#0F2A1E", "#1D5A3C", "#BFF2D6"))

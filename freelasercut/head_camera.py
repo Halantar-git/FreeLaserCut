@@ -1361,7 +1361,12 @@ def safe_box(profile, ctl=None):
         except (AttributeError, TypeError, ValueError):
             pass
     m = safe_margin(profile)
-    return (box[0] + m, box[1] + m, box[2] - m, box[3] - m)
+    # 0.23.17 (rapporto 9317): se l'area del profilo supera quella di targa (fino a 5 mm passa senza domande) la testa
+    # resta dentro la targa. Da tutti e due i lati: con il piano ruotato o capovolto il lato in più può essere l'altro
+    ox, oy = getattr(profile, "area_overhang", lambda: (0.0, 0.0))()
+    if profile.rot() % 2 if hasattr(profile, "rot") else False:
+        ox, oy = oy, ox
+    return (box[0] + m + ox, box[1] + m + oy, box[2] - m - ox, box[3] - m - oy)
 
 
 def in_safe(profile, x, y, ctl=None, shrink=0.0):

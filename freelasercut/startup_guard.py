@@ -759,6 +759,63 @@ def window_line():
     return "apertura della finestra: " + " · ".join(parts)
 
 
+def start_line(win=None):
+    """0.23.17 (K1, rapporto 9A10: Banco chiuso dentro win.show() su un PC con tre schermi). La riga di window_line()
+    si scrive PRIMA della guardia del Banco e dice l'interfaccia salvata; questa si scrive subito prima di mostrare la
+    finestra e dice quella usata davvero, gli schermi con misure e scala, l'Officina sul secondo monitor, se i pannelli
+    salvati sono stati ripristinati, la versione di Qt e la piattaforma. Niente nome del PC, niente percorsi."""
+    parts = []
+    banco = sys.modules.get("freelasercut.ui.banco")
+    try:
+        mode = str(getattr(win, "ui_mode", None) or (banco.ui_mode() if banco is not None else "?"))
+        forced = (getattr(banco, "_guard", {}) or {}).get("forced") if banco is not None else None
+        parts.append("interfaccia usata " + mode + (" (ripiego: il Banco l'ultima volta non si è aperto)"
+                                                   if forced and forced == mode else ""))
+    except Exception as exc:  # noqa: BLE001
+        parts.append(f"interfaccia usata ? ({type(exc).__name__})")
+    n_scr = 0
+    try:
+        qg = sys.modules.get("PySide6.QtGui")
+        if qg is not None and qg.QGuiApplication.instance() is not None:
+            scr = qg.QGuiApplication.screens()
+            n_scr = len(scr)
+            parts.append(f"{n_scr} schermi: " + ", ".join(
+                f"{sc.geometry().width()}×{sc.geometry().height()}@{sc.devicePixelRatio():g}" for sc in scr))
+            parts.append("piattaforma " + str(qg.QGuiApplication.platformName()))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        if banco is not None:
+            on = bool(banco.second_screen_on())
+            parts.append("Officina sul secondo monitor: " + ("sì" if on and n_scr > 1 else
+                                                              "sì, ma c'è un solo schermo" if on else "no"))
+    except Exception:  # noqa: BLE001
+        pass
+    pr = getattr(win, "panels_restored", "?")
+    parts.append("pannelli salvati: " + {None: "nessuno", True: "ripristinati", False: "non ripristinati"}.get(pr, "?"))
+    try:  # solo se Qt è già caricato: questo modulo non lo importa mai (deve funzionare anche quando Qt non parte)
+        qc = sys.modules.get("PySide6.QtCore")
+        if qc is not None:
+            parts.append(f"Qt {qc.qVersion()} · PySide6 {getattr(sys.modules.get('PySide6'), '__version__', '?')}")
+    except Exception:  # noqa: BLE001
+        pass
+    parts.append(f"sistema {sys.platform}")
+    return "finestra aperta con: " + " · ".join(parts)
+
+
+def note_start(win=None):
+    """Scrive start_line() in flc_crash.log (se c'è il registro). Mai un errore."""
+    try:
+        app_mod = sys.modules.get("freelasercut.app")
+        for fh in (_state["fault"], getattr(app_mod, "_FAULT_FH", None)):
+            if fh is not None and not fh.closed:
+                fh.write(start_line(win) + "\n")
+                fh.flush()
+                break
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def note_window():
     """Scrive window_line() in flc_crash.log, subito prima di aprire la finestra. Mai un errore."""
     try:

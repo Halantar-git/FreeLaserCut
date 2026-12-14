@@ -1242,6 +1242,7 @@ class AutoCam(QObject):
 
     def start(self):
         self._reboots0 = getattr(self.ctl, "reboots", 0)
+        self._t_start = time.time()  # 0.23.17: un allarme 1 di prima della calibrazione non è colpa sua
         from . import motori_fermi
 
         # 0.23.12 (Jens, Ortur R2): un solo meccanismo per tutte le procedure che parcheggiano e fotografano.
@@ -1330,6 +1331,15 @@ class AutoCam(QObject):
         if not self.ctl.connected:
             raise RuntimeError(tr("macchina disconnessa"))
         if self.ctl.last_status.get("state") == "Alarm":
+            code, when = getattr(self.ctl, "_last_alarm", (0, 0.0)) or (0, 0.0)
+            if code == 1 and when >= getattr(self, "_t_start", 0.0):
+                # 0.23.17 (Stefano Modena, Falcon A1 Pro, rapporto 9317): finecorsa toccato durante la calibrazione
+                tx, ty = self.profile.travel()
+                raise RuntimeError(tr(
+                    "la testa ha toccato un finecorsa (allarme 1). Di solito vuol dire che l'area di lavoro del profilo "
+                    "({0:g} × {1:g} mm) è più grande della corsa vera della macchina. Controlla l'area nella scheda "
+                    "Macchina, poi sblocca, fai l'homing e rifai la calibrazione da capo: i dischi incisi finora non "
+                    "valgono", tx, ty))
             raise RuntimeError(tr("la macchina è in allarme: sblocca o fai l'homing e riprova"))
 
     def _wait_idle(self, timeout=60):

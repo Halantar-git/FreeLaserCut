@@ -216,8 +216,19 @@ jobs:
           path: dist
       - name: SHA-256
         run: cd dist && sha256sum -c SHA256SUMS-linux.txt
+      # 0.23.17: nella 0.23.16 gli archivi di Ubuntu non hanno risposto proprio qui: la prova non è partita e la Release
+      # è uscita senza l'AppImage (che era pronta). Ora si riprova tre volte, a tre minuti di distanza.
       - name: Librerie di un desktop normale (OpenGL, caratteri, X11)
-        run: bash repo/build/apt_install.sh xvfb libegl1 libgl1 libfontconfig1 libdbus-1-3 libxkbcommon0 libxcb1 libx11-xcb1
+        run: |
+          for i in 1 2 3; do
+            bash repo/build/apt_install.sh xvfb libegl1 libgl1 libfontconfig1 libdbus-1-3 libxkbcommon0 libxcb1 libx11-xcb1 && exit 0
+            if [ "$i" -lt 3 ]; then
+              echo "::warning::Archivi di Ubuntu non raggiungibili (tentativo $i di 3): riprovo fra 3 minuti"
+              sleep 180
+            fi
+          done
+          echo "::error::Archivi di Ubuntu non raggiungibili: la prova dell'AppImage non si fa e la Release esce senza Linux"
+          exit 75
       - name: Prova di avvio (X11)
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"

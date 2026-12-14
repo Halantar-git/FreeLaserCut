@@ -209,7 +209,12 @@ class MachinePanel(QWidget):
             # 0.17.6: i valori finti del simulatore non entrano mai nel profilo della macchina vera (un utente si era
             # ritrovato il profilo del suo laser con area, scheda e accelerazioni del simulatore)
             return
-        self.profile = MachineProfile.from_machine(data, self.info, base=_main(self).profile)
+        from . import motori_fermi
+
+        # 0.23.17 (riesame della F, problema 1): mentre una procedura muove la testa da sola (calibrazioni: rileggono
+        # «$$» anche loro, per i motori alimentati da fermi) l'area del profilo non cambia sotto i suoi piedi
+        self.profile = MachineProfile.from_machine(data, self.info, base=_main(self).profile,
+                                                   hold_area=motori_fermi.occupate() > 0)
         self.refresh_profile()
         self.on_profile(self.profile)
 

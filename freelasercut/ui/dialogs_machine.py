@@ -434,6 +434,13 @@ class MachineWizard(QDialog):
         self.name.setText(tr("Simulatore") if port.device == SIM_PORT else ident.name())
         bx, by = ident.bed
         tx, ty = self.main.profile.travel()
+        if not (bx and by) and ident.model in machines.catalog_names():
+            # 0.23.17 (rapporto 9317): la scheda non ha detto le corse ($130/$131): per un modello riconosciuto si
+            # propone la sua area di targa, non quella del profilo aperto in quel momento (che può essere di un'altra
+            # macchina: un Falcon A1 Pro era finito a 300 × 300 e la calibrazione andava a sbattere)
+            tx, ty = machines.base_profile(ident).travel()
+            self.log.appendPlainText(tr("La scheda non ha detto l'area di lavoro: proposta quella dichiarata per {0}, "
+                                        "{1:g} × {2:g} mm. Controllala.", ident.model, tx, ty))
         self.bed_x.setValue(bx or tx)
         self.bed_y.setValue(by or ty)
         self.log.appendPlainText(f"Risposta a {r['baud']} baud: {len(r['info'])} righe $I, {len(r['settings'])} impostazioni.")

@@ -517,6 +517,10 @@ class HeadCameraCard(QWidget):
             return None
         if self.ctl.last_status.get("state") == "Alarm":
             return self._refuse(tr("La macchina è in allarme: sblocca o fai l'homing prima."), ask)
+        from .ui import area_gate  # 0.23.17 (rapporto 9317): area del profilo più grande della macchina
+
+        if not area_gate.check(self.window or self, self.win, "calibrazione della camera della testa"):
+            return None
         qs = getattr(self.win, "qs", None)
         if power is None:
             try:
@@ -634,6 +638,10 @@ class HeadCameraCard(QWidget):
                 tr("Incido un puntino qui, dove è ora il laser, e lo guardo con la camera.\n\nSotto l'ugello c'è cartone o "
                    "legno da scarto, a fuoco? Occhiali indossati?")) != QMessageBox.Yes:
             return None
+        from .ui import area_gate  # 0.23.17
+
+        if not area_gate.check(self.window or self, self.win, "controllo della calibrazione"):
+            return None
         self.check = hg.HeadCheckJob(self.ctl, self.src, self.win.profile, self.model, dot=dot)
         self.check.progress.connect(self._cal_progress)
         self.check.finished.connect(self._check_finished)
@@ -654,6 +662,10 @@ class HeadCameraCard(QWidget):
         why = self._can_move() or self.panel.can_align()
         if why:
             return self._say(why) and None
+        from .ui import area_gate  # 0.23.17 (riesame della F): anche questa procedura muove la testa da sola
+
+        if not area_gate.check(self.window or self, self.win, "allineamento con la camera della testa"):
+            return None
         park = (self.panel.saved or {}).get("park")
         park = tuple(float(v) for v in park) if isinstance(park, (list, tuple)) and len(park) == 2 else None
         self.align_job = hg.BedAlignJob(self.ctl, self.src, self.win.profile, self.model, self.panel.src,

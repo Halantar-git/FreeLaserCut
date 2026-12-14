@@ -253,15 +253,17 @@ from freelasercut.grbl import optical_watts  # noqa: E402
 AT = "ATEZR P20 Plus 20W"
 cat = {c[0]: c for c in machines.CATALOG}
 names = machines.catalog_names()
-check("C1 nel catalogo, una volta sola, con i dati del produttore: 430 × 430 mm, 20 W, partenza 10000 mm/min",
-      names.count(AT) == 1 and len(names) == len(set(names)) and cat[AT][1:6] == ("ATEZR", 430, 430, "20 W", 10000))
+# 0.23.17 (regola delle fonti, rapporto 19D8): la velocità è quella della scheda vera, 24500 mm/min (prima 10000)
+check("C1 nel catalogo, una volta sola: 430 × 430 mm, 20 W, 24500 mm/min (scheda vera, dalla 0.23.17)",
+      names.count(AT) == 1 and len(names) == len(set(names)) and cat[AT][1:6] == ("ATEZR", 430, 430, "20 W", 24500))
 p = machines.preset_profile(AT)
 check("C2 profilo pronto: area, velocità, punto 0,08 × 0,06, 20 W, aria M8/M9",
-      (p.bed_x, p.bed_y, p.max_rate_x, p.spot_x_mm, p.spot_y_mm) == (430.0, 430.0, 10000.0, 0.08, 0.06)
+      (p.bed_x, p.bed_y, p.max_rate_x, p.spot_x_mm, p.spot_y_mm) == (430.0, 430.0, 24500.0, 0.08, 0.06)
       and optical_watts(p.optical_power) == 20.0 and (p.air_on, p.air_off) == ("M8", "M9"))
 nota = machines.NOTES.get(AT, "")
-check("C3 la nota dice da dove vengono i dati e che la velocità non è dichiarata; niente voce fra le fonti ufficiali",
-      "comunicato del produttore" in nota and "non dichiara la velocità massima" in nota
+check("C3 la nota dice da dove vengono i dati (comunicato del produttore, velocità dalla scheda di una macchina vera); "
+      "niente voce fra le fonti ufficiali",
+      "comunicato del produttore" in nota and "scheda di una macchina vera" in nota
       and "Leggi dalla macchina" in nota and AT not in machines.SOURCES)
 
 
