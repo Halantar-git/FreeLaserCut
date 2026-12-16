@@ -18,6 +18,7 @@ LANGUAGES = {  # codice: nome nella propria lingua
     "fr": "Français",
     "pt": "Português",
     "de": "Deutsch",  # 0.23.5 (traduzione di PeterZ)
+    "pl": "Polski",
 }
 DEFAULT = "en"
 QT_FILES = {"pt": "pt_BR"}  # Qt ha solo il portoghese brasiliano per i pulsanti standard
