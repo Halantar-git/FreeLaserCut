@@ -42,6 +42,7 @@ STAGES = {
     "splash": "schermata d'avvio",
     "finestra": "caricamento della finestra principale (numpy, OpenCV, numba)",
     "apri": "apertura della finestra principale",
+    "mostra": "comparsa della finestra principale sullo schermo",  # 0.23.18 (K2)
     "finito": "avvio finito",
 }
 
@@ -771,6 +772,10 @@ def start_line(win=None):
         forced = (getattr(banco, "_guard", {}) or {}).get("forced") if banco is not None else None
         parts.append("interfaccia usata " + mode + (" (ripiego: il Banco l'ultima volta non si è aperto)"
                                                    if forced and forced == mode else ""))
+        step = (getattr(banco, "_guard", {}) or {}).get("step", 1) if banco is not None else 1
+        if mode == "banco" and step and step > 1:  # 0.23.18 (K2): quale gradino della rete del Banco
+            parts.append(f"rete del Banco: gradino {step} (senza disposizione salvata"
+                         + (", senza Officina sul secondo monitor)" if step >= 3 else ")"))
     except Exception as exc:  # noqa: BLE001
         parts.append(f"interfaccia usata ? ({type(exc).__name__})")
     n_scr = 0
@@ -834,6 +839,12 @@ def done():
     _state["stage"] = "finito"
     _clear_mark()
     if os.environ.get(FAULT_ENV) == "esci":  # prove: un avvio normale che lo dice e poi si chiude da solo
+        try:  # 0.23.18: come una finestra rimasta aperta (o chiusa bene): la rete del Banco la conta riuscita
+            banco = sys.modules.get("freelasercut.ui.banco")
+            if banco is not None:
+                banco.guard_ok()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             if sys.stdout is not None:
                 print("FLC: avvio finito, finestra aperta", flush=True)

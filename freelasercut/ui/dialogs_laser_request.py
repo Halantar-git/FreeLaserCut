@@ -41,6 +41,7 @@ def _board(win):
 
 class LaserRequestDialog(QDialog):
     sender = None  # le prove mettono qui il loro invio finto
+    confirm = None  # 0.23.18: le prove mettono qui la risposta alla domanda «c'è già, mandare lo stesso?»
 
     def __init__(self, win=None, parent=None):
         super().__init__(parent or win)
@@ -51,6 +52,7 @@ class LaserRequestDialog(QDialog):
         self._sig = _Done()
         self._sig.done.connect(self._sent)
         self.board, area = _board(win)
+        self.board_area = tuple(area)  # 0.23.18: l'area letta dalla scheda, per proporre i modelli con la stessa area
         # il contenuto sta in un riquadro che scorre: su uno schermo basso la finestra resta intera e i pulsanti si vedono
         outer = QVBoxLayout(self)
         self.area = QScrollArea()
@@ -201,11 +203,17 @@ class LaserRequestDialog(QDialog):
         contact = laser_request.clean(self.contact.text(), laser_request.LIMITS["contatto"])
         self.preview.setPlainText(laser_request.text(p) + (
             "\n\n" + tr("Email per la risposta: {0}", contact) if contact else ""))
-        same = laser_request.known(p["marca"], p["modello"])
+        rows = []
+        # 0.23.18 (lotto 15/12): la scritta di sicurezza copiata al posto del nome; non blocca mai l'invio
+        if laser_request.label_text(p["marca"], p["modello"]):
+            rows.append(tr("Sembra la scritta di sicurezza dell'etichetta, non il nome del modello. Il nome di solito è "
+                           "sulla targhetta con il numero di serie (sotto o dietro la macchina) o sulla scatola."))
+        same = self.maybe_known(p)
         if same:
-            self.hint.setText(tr("Forse c'è già: {0}. Se è lui, sceglilo nell'elenco dei modelli; se è un altro, "
-                                 "manda pure la richiesta.", ", ".join(same)))
-        self.hint.setVisible(bool(same))
+            rows.append(tr("Forse c'è già: {0}. Se è lui, sceglilo nell'elenco dei modelli; se è un altro, "
+                           "manda pure la richiesta.", ", ".join(same)))
+        self.hint.setText("\n\n".join(rows))
+        self.hint.setVisible(bool(rows))
         why = laser_request.problem(p)
         self.b_send.setEnabled(not self._busy and why is None and support.can_send())
         self.b_mail.setEnabled(not self._busy and why is None)
@@ -214,10 +222,44 @@ class LaserRequestDialog(QDialog):
                                  "link": tr("La pagina del produttore deve cominciare con https://")}.get(why, "")
                                 if (p["marca"] or p["modello"] or p["link"]) else "")
 
+    def maybe_known(self, p=None):
+        """I modelli del catalogo che forse sono il suo: dal nome scritto e, con la scheda collegata, dall'area che la
+        scheda dice ($130 × $131). Prima quelli del nome."""
+        p = p or self.package()
+        out = list(laser_request.known(p["marca"], p["modello"]))
+        if self.board:
+            out += [n for n in laser_request.same_area(self.board_area, text=f"{p['marca']} {p['modello']}")
+                    if n not in out]
+        return out[:4]
+
+    def _ask_known(self, same):
+        """0.23.18 (spunto dei rapporti del 13/12): se forse c'è già, una domanda prima di mandare. -> True = manda."""
+        hook = type(self).confirm
+        if hook is not None:
+            return bool(hook(same))
+        import os
+
+        if os.environ.get("FLC_NO_DIALOGS"):
+            return True
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle(tr("Forse c'è già"))
+        box.setText(tr("Forse il tuo laser è già nell'elenco dei modelli: {0}.\n\nSe è lui, non serve mandare la "
+                       "richiesta: chiudi questa finestra e sceglilo nell'elenco.", ", ".join(same)))
+        b_send = box.addButton(tr("Manda lo stesso"), QMessageBox.AcceptRole)
+        box.addButton(tr("Torna alla finestra"), QMessageBox.RejectRole)
+        box.exec()
+        return box.clickedButton() is b_send
+
     # ------------------------------------------------------------------ invio
     def send(self):
         p = self.package()
         if self._busy or laser_request.problem(p) is not None:
+            return
+        same = self.maybe_known(p)
+        if same and not self._ask_known(same):
+            self.status.setText(tr("Non inviata. Se il tuo laser è fra quelli proposti, sceglilo nell'elenco dei "
+                                   "modelli."))
             return
         contact = laser_request.clean(self.contact.text(), laser_request.LIMITS["contatto"])
         sender = type(self).sender

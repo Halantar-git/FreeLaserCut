@@ -470,7 +470,14 @@ class CookDialog(QDialog):
         return len(items)
 
     # ------------------------------------------------------------------ forma e piano
+    def _head_allowed(self):
+        """0.23.18: con «dalla selezione» il rettangolo viene dal disegno: il pulsante della testa resta spento."""
+        return self.shape.currentData() != "selection"
+
     def _at_head(self):
+        from . import head_here
+
+        head_here.refresh(self)  # 0.23.18: la posizione di adesso, non quella dell'apertura
         if self.head_bed is not None:
             self.x0.setValue(max(0.0, self.head_bed[0]))
             self.y0.setValue(max(0.0, self.head_bed[1]))

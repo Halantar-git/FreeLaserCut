@@ -649,6 +649,7 @@ def cancel_soon(self):
 
 
 busy.Busy.tick = cancel_soon
+w._riuso.butta()  # 0.23.18: senza cambi il lavoro verrebbe riusato (core/riuso) e non ci sarebbe niente da annullare
 r = w.build_job(show=False)
 check("A4 Annulla interrompe la preparazione", r is None)
 check("A4 dopo l'annullamento il lavoro di prima resta com'era", w.job is kept)

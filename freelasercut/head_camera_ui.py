@@ -381,10 +381,13 @@ class HeadCameraCard(QWidget):
             QMessageBox.warning(self.window or self.win, tr("Calibrazione completa"), text)
         return None
 
-    def _go(self, target, what):
-        """La testa (il laser) in target, dentro il piano. -> (x, y) raggiunto o None."""
+    def _go(self, target, what, safe=False):
+        """La testa (il laser) in target, dentro il piano. -> (x, y) raggiunto o None.
+        safe (0.23.18, riesame della F, problema 8): spostamento deciso dal programma (partenza della calibrazione
+        completa): resta nella zona sicura delle calibrazioni. I comandi dati dalla persona («Laser qui», «Camera
+        qui») restano fra 0 e il bordo del piano, come sempre."""
         p = self.win.profile
-        tx, ty = hc.clamp_to_bed(p, *target)
+        tx, ty = hc.clamp_safe(p, *target, self.ctl) if safe else hc.clamp_to_bed(p, *target)
         mx, my = p.to_machine(tx, ty)
         self.ctl.goto_machine(mx, my, 3000)
         miss = math.hypot(tx - target[0], ty - target[1])
@@ -547,13 +550,13 @@ class HeadCameraCard(QWidget):
             qs.setValue("head_camera_card_mm", float(cal_thickness))
         p = self.win.profile
         start, why = hc.calibration_start(self.head(), guess, (p.bed_x, p.bed_y), margin=hc.START_MARGIN + 60,
-                                          safe=hc.safe_margin(p))
+                                          safe=hc.safe_margin(p), area=hc.start_area(p, self.ctl))
         if start is None:
             return self._refuse(tr("Calibrazione impossibile: {0}", why), ask)
         head = self.head()
         if math.hypot(start[0] - head[0], start[1] - head[1]) > 0.5:
             # la camera da qui non arriverebbe a fotografare la griglia: la testa va prima nel punto giusto
-            self._go(start, tr("Centro del cartone della calibrazione"))
+            self._go(start, tr("Centro del cartone della calibrazione"), safe=True)
             end = time.time() + 60
             while time.time() < end:
                 QApplication.processEvents()
@@ -1037,7 +1040,8 @@ class HeadCalDialog(QDialog):
     def start(self):
         p = self.card.win.profile
         return hc.calibration_start(self.card.head(), self.pad.guess(), (p.bed_x, p.bed_y),
-                                    margin=hc.START_MARGIN + 60, safe=hc.safe_margin(p))
+                                    margin=hc.START_MARGIN + 60, safe=hc.safe_margin(p),
+                                    area=hc.start_area(p, getattr(self.card, "ctl", None)))  # 0.23.18: come la partenza
 
     def _update(self):
         start, why = self.start()

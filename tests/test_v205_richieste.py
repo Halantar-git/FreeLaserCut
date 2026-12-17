@@ -744,8 +744,8 @@ check("G licenza della libreria aggiunta (GLib, LGPL 2.1)", "glib-LGPL-2.1.txt" 
 # ====================================================================== H. ringraziamenti
 print("--- H. ringraziamenti")
 N = len(thanks.NAMES)
-check("H un solo elenco: 46 nomi (Paolo1968 e DolomiticHunter dalla 0.20.6, Mauro C., Gianni e marcello dalla 0.20.9, Sengir dalla 0.21.1, Daniel Z. e solboricua dalla 0.21.2, universalecinema-boop e Paul H. dalla 0.22.2, Michele S. e LaserJack dalla 0.22.4, andreacanti e istevenep dalla 0.22.5, pier dalla 0.22.6, Richmond dalla 0.23.4, lucatambu, Costanzo, maurodani76, PeterZ e Modesto dalla 0.23.5, Valerio P. e Schivo dalla 0.23.6, Michele V. dalla 0.23.7, Sergio P. e Mamdoh dalla 0.23.11, Jens e Francesco dalla 0.23.12, MicheleM e Francesco B. dalla 0.23.13, Stefano C. e Jonny dalla 0.23.15, Salvatore e Mauro Q. dalla 0.23.17), nessun doppione, «Roberto C.» senza "
-      "cognome, Deborah", N == 46 and thanks.NAMES[-34:] == ("Paolo1968", "DolomiticHunter", "Mauro C.", "Gianni", "marcello", "Sengir", "Daniel Z.", "solboricua", "universalecinema-boop", "Paul H.", "Michele S.", "LaserJack", "andreacanti", "istevenep", "pier", "Richmond", "lucatambu", "Costanzo", "maurodani76", "PeterZ", "Modesto", "Valerio P.", "Schivo", "Michele V.", "Sergio P.", "Mamdoh", "Jens", "Francesco", "MicheleM", "Francesco B.", "Stefano C.", "Jonny", "Salvatore", "Mauro Q.") and len(set(thanks.NAMES)) == N and "Roberto C." in thanks.NAMES and "Deborah" in thanks.NAMES
+check("H un solo elenco: 51 nomi (Paolo1968 e DolomiticHunter dalla 0.20.6, Mauro C., Gianni e marcello dalla 0.20.9, Sengir dalla 0.21.1, Daniel Z. e solboricua dalla 0.21.2, universalecinema-boop e Paul H. dalla 0.22.2, Michele S. e LaserJack dalla 0.22.4, andreacanti e istevenep dalla 0.22.5, pier dalla 0.22.6, Richmond dalla 0.23.4, lucatambu, Costanzo, maurodani76, PeterZ e Modesto dalla 0.23.5, Valerio P. e Schivo dalla 0.23.6, Michele V. dalla 0.23.7, Sergio P. e Mamdoh dalla 0.23.11, Jens e Francesco dalla 0.23.12, MicheleM e Francesco B. dalla 0.23.13, Stefano C. e Jonny dalla 0.23.15, Salvatore e Mauro Q. dalla 0.23.17, Dario Paolo P., Gino, pawliklk-cmyk, Michele D. e Matteo C. dalla 0.23.18), nessun doppione, «Roberto C.» senza "
+      "cognome, Deborah", N == 51 and thanks.NAMES[-39:] == ("Paolo1968", "DolomiticHunter", "Mauro C.", "Gianni", "marcello", "Sengir", "Daniel Z.", "solboricua", "universalecinema-boop", "Paul H.", "Michele S.", "LaserJack", "andreacanti", "istevenep", "pier", "Richmond", "lucatambu", "Costanzo", "maurodani76", "PeterZ", "Modesto", "Valerio P.", "Schivo", "Michele V.", "Sergio P.", "Mamdoh", "Jens", "Francesco", "MicheleM", "Francesco B.", "Stefano C.", "Jonny", "Salvatore", "Mauro Q.", "Dario Paolo P.", "Gino", "pawliklk-cmyk", "Michele D.", "Matteo C.") and len(set(thanks.NAMES)) == N and "Roberto C." in thanks.NAMES and "Deborah" in thanks.NAMES
       and not any("cappellero" in n.lower() for n in thanks.NAMES) and thanks.NAMES[0] == "Stefano Modena")
 it = thanks.endless()
 seq = [next(it) for _ in range(N * 6)]
@@ -906,8 +906,13 @@ for fam in fams:
                     or max(slack(r_) or [0.0]) > 0.20  # 0.20.7: righe fitte con qualsiasi carattere
                     # 0.23.7: con 36 nomi e un carattere a spaziatura fissa largo il 60% in più le 12 righe tengono 35
                     # nomi: l'ordine deve restare quello dell'elenco fin dove ci stanno, e fino al 26% in più di
-                    # larghezza (i caratteri veri) ci devono stare tutti
-                    or (lambda shown, ref: shown[:len(ref)] != ref[:len(shown)] or (k <= 126 and len(shown) < len(ref)))(
+                    # larghezza (i caratteri veri) ci devono stare tutti.
+                    # 0.23.18: con 51 nomi le 12 righe sono piene: tutti ci stanno fino al 12% in più di larghezza
+                    # (Segoe UI di Windows e i caratteri normali); con caratteri più larghi del 20–26% (qui Anonymous
+                    # Pro, Archivo Black…) restano fuori gli ultimi 1–4, che restano in Aiuto → Ringraziamenti, nel
+                    # README e sul sito. Detto ad Ale alla chiusura: col prossimo nome serve una riga in più o nomi
+                    # più piccoli
+                    or (lambda shown, ref: shown[:len(ref)] != ref[:len(shown)] or (k <= 112 and len(shown) < len(ref)))(
                         [n for r in r_ for n in r.names()], list(thanks.NAMES))):
                 wide_bad.append((fam, k, [(r.px, len(r.names()), r.alone) for r in r_]))
 splash.FONT_FAMILY = fam0

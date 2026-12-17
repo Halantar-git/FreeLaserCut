@@ -127,11 +127,23 @@ def ui_mode(qs=None):
 # rinosp (GitHub, Mac): passato al Banco, il programma si chiudeva a ogni avvio e non c'era più modo di entrare, nemmeno
 # per mandare un rapporto. Ora ogni avvio nel Banco lascia un segno (banco-avvio.txt nella cartella dei dati) che si
 # toglie quando la finestra è aperta da qualche secondo, o alla chiusura normale. Se all'avvio dopo il segno c'è ancora,
-# il Banco non ce l'ha fatta: per quella volta si parte in Classica, con una fascia che lo dice. Alla seconda volta di
-# seguito la scelta salvata diventa Classica. Vale solo per l'avvio vero del programma (main), non per le prove.
+# il Banco non ce l'ha fatta. Vale solo per l'avvio vero del programma (main), non per le prove.
+# 0.23.18 (K2, rapporti 9A10 e F057 di Salvatore: Banco chiuso dentro win.show(), anche con un solo schermo): prima di
+# arrendersi alla Classica si prova il Banco a gradini, uno per avvio:
+#   gradino 1 = come sempre;
+#   gradino 2 = senza la disposizione salvata della finestra (win_geom, win_state_v5: messe da parte, non cancellate);
+#   gradino 3 = come il 2 e senza l'Officina sul secondo monitor;
+#   poi la Classica, e la scelta salvata diventa Classica (motivo «scala»).
+# Il segno dice il gradino tentato: «1» (scritto come prima della 0.23.18), «2 gradino=2», «3 gradino=3». Chi non ha mai
+# avuto una chiusura passa solo dal gradino 1, con lo stesso segno di prima. «Riprova il Banco» ricomincia dal gradino 1:
+# ogni giro nuovo della scala parte solo da un clic della persona, quindi non c'è un ciclo senza fine.
 GUARD_FILE = "banco-avvio.txt"
 GUARD_OK_MS = 8000  # la finestra aperta da tanto: il Banco ce l'ha fatta
-_guard = {"forced": None, "open": False, "reason": None}
+GUARD_STEPS = 3  # gradini del Banco prima della Classica
+ASIDE = "banco_accantonato/"  # dove finisce la disposizione messa da parte (si può rimettere a mano: guard_put_back)
+ASIDE_KEYS = ("win_geom", "win_state_v5")
+SECOND_SCREEN_KEY = "officina_second_screen"  # l'unico posto dove è scritto il nome di questa impostazione
+_guard = {"forced": None, "open": False, "reason": None, "step": 1}
 
 
 def _guard_path():
@@ -140,20 +152,37 @@ def _guard_path():
     return os.path.join(config_dir(), GUARD_FILE)
 
 
-def guard_read():
-    """-> (avvii nel Banco di seguito non andati a buon fine, l'ultimo avvio è stato in Classica per questo?)."""
+def _guard_parse():
+    """-> (avvii nel Banco di seguito non andati a buon fine, ultimo avvio in Classica per questo?, gradino tentato)."""
     try:
         with open(_guard_path(), encoding="utf-8") as fh:
             parts = fh.read().split()
-        return max(0, int(parts[0])), len(parts) > 1 and parts[1] == "classica"
+        fails = max(0, int(parts[0]))
     except (OSError, ValueError, IndexError):
-        return 0, False
+        return 0, False, 0
+    step = 0
+    for p in parts[1:]:
+        if p.startswith("gradino="):
+            try:
+                step = int(p.split("=", 1)[1])
+            except ValueError:
+                step = 0
+    if not 1 <= step <= GUARD_STEPS:
+        step = min(max(fails, 1), GUARD_STEPS) if fails else 0  # segni di prima della 0.23.18: «1», «2», «1 classica»
+    return fails, "classica" in parts[1:], step
 
 
-def _guard_write(fails, fallback):
+def guard_read():
+    """-> (avvii nel Banco di seguito non andati a buon fine, l'ultimo avvio è stato in Classica per questo?)."""
+    fails, fallback, _step = _guard_parse()
+    return fails, fallback
+
+
+def _guard_write(fails, fallback, step=1):
     try:
         with open(_guard_path(), "w", encoding="utf-8") as fh:
-            fh.write(f"{int(fails)}" + (" classica" if fallback else "") + "\n")
+            fh.write(f"{int(fails)}" + (" classica" if fallback else "")
+                     + (f" gradino={int(step)}" if step > 1 else "") + "\n")
         return True
     except OSError:
         return False
@@ -166,32 +195,60 @@ def guard_clear():
         pass
 
 
+def _set_aside(qs, step):
+    """Gradini 2 e 3: la disposizione salvata va da parte (una copia sola: la prima, quella con cui il Banco non si apriva);
+    al gradino 3 anche l'Officina sul secondo monitor si spegne (il valore di prima resta da parte)."""
+    for key in ASIDE_KEYS:
+        v = qs.value(key)
+        if v is not None:
+            if qs.value(ASIDE + key) is None:
+                qs.setValue(ASIDE + key, v)
+            qs.remove(key)
+    if step >= 3:
+        if qs.value(ASIDE + SECOND_SCREEN_KEY) is None:
+            qs.setValue(ASIDE + SECOND_SCREEN_KEY, bool(second_screen_on(qs)))
+        qs.setValue(SECOND_SCREEN_KEY, False)
+    try:
+        qs.sync()
+    except Exception:  # noqa: BLE001 — se non si scrive, il gradino si prova lo stesso
+        pass
+
+
 def guard_start(qs=None):
-    """Da chiamare una volta, all'avvio vero, prima di costruire la finestra. -> None se si parte con l'interfaccia
-    scelta; "una" se il Banco l'ultima volta non si è aperto (per questo avvio: Classica); "due" se è successo due
-    volte di seguito (la scelta salvata diventa Classica)."""
-    _guard.update(forced=None, open=False, reason=None)
+    """Da chiamare una volta, all'avvio vero, prima di costruire la finestra. -> None se si parte nel Banco come sempre;
+    "gradino2" / "gradino3" se si prova il Banco senza disposizione salvata (e senza secondo monitor); "scala" se il Banco
+    non si è aperto nemmeno così (per questo avvio e da ora: Classica)."""
+    _guard.update(forced=None, open=False, reason=None, step=1)
     if os.environ.get("FLC_UI") in MODES:  # interfaccia imposta da fuori: niente rete
         return None
     qs = qs or settings()
     if ui_mode(qs) != "banco":
         guard_clear()
         return None
-    fails, fallback = guard_read()
-    if fails >= 2:
+    fails, _fallback, step = _guard_parse()
+    nxt = 1 if fails == 0 else step + 1
+    if nxt > GUARD_STEPS:
         save_mode("classica", qs)
         guard_clear()
-        _guard.update(forced="classica", reason="due")
-    elif fails == 1 and not fallback:
-        _guard_write(1, True)
-        _guard.update(forced="classica", reason="una")
-    elif _guard_write(fails + 1, False):  # se il segno non si può scrivere la rete resta spenta, senza danni
+        _guard.update(forced="classica", reason="scala")
+        return "scala"
+    if nxt > 1:
+        _set_aside(qs, nxt)
+    if _guard_write(fails + 1, False, nxt):  # se il segno non si può scrivere la rete resta spenta, senza danni
         _guard["open"] = True
+        _guard["step"] = nxt
+        if nxt > 1:
+            _guard["reason"] = f"gradino{nxt}"
     return _guard["reason"]
 
 
 def guard_reason():
     return _guard["reason"]
+
+
+def guard_step():
+    """Gradino della rete con cui si apre il Banco in questo avvio (1 = come sempre)."""
+    return _guard.get("step", 1)
 
 
 def guard_ok():
@@ -202,9 +259,9 @@ def guard_ok():
 
 
 def guard_retry(qs=None):
-    """«Riprova il Banco»: al prossimo avvio si prova di nuovo il Banco (se non va, torna la Classica)."""
+    """«Riprova il Banco»: al prossimo avvio si prova di nuovo il Banco dal gradino 1 (se non va, ricomincia la scala)."""
     save_mode("banco", qs)
-    _guard_write(1, True)
+    guard_clear()
 
 
 def guard_keep_classic(qs=None):
@@ -213,11 +270,25 @@ def guard_keep_classic(qs=None):
     guard_clear()
 
 
+def guard_put_back(qs=None):
+    """Rimette la disposizione messa da parte dalla rete (per l'assistenza: se il Banco ora si apre, la causa era altrove).
+    -> quante voci sono tornate."""
+    qs = qs or settings()
+    n = 0
+    for key in ASIDE_KEYS + (SECOND_SCREEN_KEY,):
+        v = qs.value(ASIDE + key)
+        if v is not None:
+            qs.setValue(key, v)
+            qs.remove(ASIDE + key)
+            n += 1
+    return n
+
+
 def second_screen_on(qs=None):
     """«Officina sul secondo monitor, se c'è». 0.22.2: sul Mac parte spenta (non è mai stata provata su un Mac con
     due schermi, ed è la prima cosa che il Banco fa dopo l'avvio); chi vuole la accende da Impostazioni."""
     default = "false" if sys.platform == "darwin" else "true"
-    return (qs or settings()).value("officina_second_screen", default) in (True, "true")
+    return (qs or settings()).value(SECOND_SCREEN_KEY, default) in (True, "true")
 
 
 def needs_choice(qs=None):
@@ -2178,6 +2249,8 @@ class Cockpit:
             self.left.setText(_hms(round_left(rest)))
             ctl = self.win.ctl
             n, sec = ctl.cool_left(rest) if hasattr(ctl, "cool_left") else (0, 0.0)
+            # 0.23.18: durante una pausa di raffreddamento conta anche quello che ne resta
+            sec += ctl.cool_pause_left() if hasattr(ctl, "cool_pause_left") else 0.0
             fine = time.strftime("%H:%M", time.localtime(time.time() + rest + sec))
             # 0.23.16: con le pause di raffreddamento l'ora della fine le conta, e si dice quante ne restano
             self.eta.setText(tr("finisce verso le {0} (+ {1} pause)", fine, n) if n
@@ -2566,7 +2639,12 @@ class Banco(QObject):
         h.addWidget(_sep())
         for name in ("select", "nodes", "trim", "line", "freehand", "rect", "ellipse", "polygon", "star", "special",
                      "text"):
-            h.addWidget(_act_button(win.tool_actions[name]))
+            btn = _act_button(win.tool_actions[name])
+            h.addWidget(btn)
+            if name == "nodes":
+                # 0.23.18 (Ale, 16/12): passando sul pulsante Nodi, sopra, la barretta con tutti i comandi dei nodi
+                from .nodi_barra import NodeBar
+                self.node_bar = NodeBar(win, btn, "top")
         h.addWidget(_sep())
         for k in ("import", "photo", "trace", "exact_shape", "code", "text_path", "puzzle", "sculpt", "variables"):
             h.addWidget(_act_button(win.acts[k]))

@@ -99,6 +99,11 @@ spin(1.0)
 c.home()
 until(lambda: c.homed, 20)
 spin(0.5)
+# 0.23.18: dopo l'homing le frecce non portano la testa oltre i bordi del piano (test_v2318_frecce_bordi): la prova
+# parte da metà piano, così «giù 10 mm» resta un passo intero come prima
+c.jog_to(*w.profile.to_machine(w.profile.bed_x / 2, w.profile.bed_y / 2), 6000)
+until(lambda: c.last_status.get("state") == "Idle", 10)
+spin(1.0)
 w.kb_step(10.0)
 sent.clear()
 w.kb_jog(1, 0)

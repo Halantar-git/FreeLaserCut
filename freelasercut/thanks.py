@@ -54,6 +54,12 @@ NAMES = (
     "Jonny",  # 0.23.15: rapporti sulle Forbici e sullo strumento Linea (Ale, 10/12)
     "Salvatore",  # 0.23.17: approvato da Ale (13/12)
     "Mauro Q.",  # 0.23.17: donazione (Ale, 14/12); non è «Mauro C.» né maurodani76
+    "Dario Paolo P.",  # 0.23.18: donazione (Ale, 15/12)
+    "Gino",  # 0.23.18: rapporti sulla camera (Ale, 15/12)
+    "pawliklk-cmyk",  # 0.23.18: traduzione polacca (PR #43, Ale 17/12)
+    "Michele D.",  # 0.23.18: libreria dei materiali (Ale, 17/12); non è Michele S., Michele V. né MicheleM
+    "Matteo C.",  # 0.23.18: rapporti sul Falcon A1 (Ale, 17/12)
+    # mdani76 (Ale, 17/12) è Mauro Dani, già nell'elenco come maurodani76: non si ripete
 )
 # 0.22.2 (Ale, 22/11): i co-sviluppatori. L'UNICO posto in cui stanno; li mostrano Aiuto → Informazioni, la targa dei
 # ringraziamenti, il README e il sito (una prova controlla che siano gli stessi). Restano anche nell'elenco qui sopra.

@@ -352,6 +352,113 @@ def reach_box(ctl, prof):
         return (0.0, 0.0, float(getattr(prof, "bed_x", 0) or 0), float(getattr(prof, "bed_y", 0) or 0))
 
 
+
+# ======================================================================= 0.23.18: i passi delle frecce restano nel piano
+# Registro di Roberto C. (Falcon A1 10 W, 08/12): dopo l'homing, sette passi Y−10 da Y 60; arrivata a Y 0 la freccia ha
+# mandato la testa a −3,7 sul finecorsa e la scheda si è riavviata (allarme 3). Quella scheda ha i limiti software
+# spenti ($20=0) e non ferma niente da sola. «Continuo» e il joystick avevano già il limite, i passi singoli no.
+# Un aiuto solo per tutte le strade che mandano un passo (croce delle frecce, frecce della tastiera dal piano e dalla
+# finestra, telefono), così non possono andare ognuna per conto suo.
+STEP_MARGIN = 0.5  # mm dal bordo, come «Continuo» e il joystick
+STEP_SETTLE = 0.65  # s dopo la fine prevista dei passi mandati: da lì vale di nuovo la posizione letta dalla scheda
+_step_clock = time.monotonic  # sostituibile nelle prove
+
+
+def step_guard_on(ctl, prof):
+    """Il limite dei passi vale solo quando sappiamo dove sono i bordi: homing riuscito dall'ultima connessione e niente
+    allarme o riavvio dopo (ctl.homed). Mai sulla K40, sul galvo e con il rotativo acceso (sull'asse che gira non c'è
+    bordo)."""
+    if not getattr(ctl, "connected", False) or not getattr(ctl, "homed", False):
+        return False
+    if getattr(ctl, "port", None) == "K40" or getattr(prof, "k40_board", "") or getattr(prof, "galvo", False):
+        return False
+    return not (getattr(ctl, "rotary_y", False) or getattr(ctl, "rotary_z", False))
+
+
+def _step_accel(prof):
+    vals = []
+    for k in ("accel_x", "accel_y"):
+        try:
+            v = float(getattr(prof, k, 0) or 0)
+        except (TypeError, ValueError):
+            v = 0.0
+        if v > 0 and math.isfinite(v):
+            vals.append(v)
+    return min(vals) if vals else 500.0
+
+
+def _step_axis(d, lo_p, hi_p, lo, hi, m=STEP_MARGIN):
+    """Passo su un asse. lo_p / hi_p: la posizione più bassa e più alta dove la testa può essere adesso (posizione letta
+    e passi ancora in viaggio): verso il basso si conta dalla più bassa, verso l'alto dalla più alta, così il passo non
+    supera il bordo neanche con la posizione letta in ritardo. Mai nel verso opposto a quello chiesto; con la testa già
+    oltre il margine resta dov'è. Piano più stretto di due margini: il passo resta com'è (come «Continuo»)."""
+    if d == 0 or hi - lo <= 2 * m:
+        return d
+    if d > 0:
+        return max(0.0, min(hi_p + d, max(hi_p, hi - m)) - hi_p)
+    return min(0.0, max(lo_p + d, min(lo_p, lo + m)) - lo_p)
+
+
+def clamp_step(ctl, prof, head, dx, dy, feed, always=False):
+    """Passo (dx, dy) in mm sul piano, come lo prende ctl.jog. Ritorna (dx, dy, perché): perché "" = passo invariato
+    (o limite che non vale), "corto" = accorciato al bordo, "bordo" = niente da mandare (già al bordo). always=True
+    (telefono, che lo limitava già prima) lo applica anche senza homing, purché la posizione della testa sia nota.
+    Chi chiama manda il passo ritornato subito (il passo entra nel conto di quelli in viaggio)."""
+    dx, dy = float(dx), float(dy)
+    if head is None or not (always or step_guard_on(ctl, prof)):
+        return dx, dy, ""
+    hx, hy = (float(head.x()), float(head.y())) if hasattr(head, "x") else (float(head[0]), float(head[1]))
+    now = _step_clock()
+    plan = getattr(ctl, "_passi_in_viaggio", None)
+    lo, hi = [hx, hy], [hx, hy]
+    end = (hx, hy)
+    if plan is not None and now <= plan["t"] + STEP_SETTLE:
+        lo = [min(lo[i], plan["lo"][i]) for i in (0, 1)]
+        hi = [max(hi[i], plan["hi"][i]) for i in (0, 1)]
+        end = plan["end"]
+    else:
+        plan = None
+    x0, y0, x1, y1 = reach_box(ctl, prof)
+    nx = _step_axis(dx, lo[0], hi[0], x0, x1)
+    ny = _step_axis(dy, lo[1], hi[1], y0, y1)
+    if abs(nx) < 1e-6 and abs(ny) < 1e-6:
+        return 0.0, 0.0, ("bordo" if (dx or dy) else "")
+    why = "" if abs(nx - dx) < 1e-9 and abs(ny - dy) < 1e-9 else "corto"
+    nx, ny = (nx if abs(nx) >= 1e-6 else 0.0), (ny if abs(ny) >= 1e-6 else 0.0)
+    v = max(float(feed or 0.0), 1.0) / 60.0
+    dist = math.hypot(nx, ny)
+    dur = dist / v + v / _step_accel(prof) + 0.05
+    e2 = (end[0] + nx, end[1] + ny)
+    ctl._passi_in_viaggio = {"t": max(now, plan["t"] if plan else now) + dur, "end": e2,
+                             "lo": [min(lo[0], e2[0]), min(lo[1], e2[1])],
+                             "hi": [max(hi[0], e2[0]), max(hi[1], e2[1])]}
+    return nx, ny, why
+
+
+def step_note(why, dx, dy, ctl, prof):
+    """Riga per chi ha premuto la freccia (barra di stato, sotto le frecce)."""
+    if not why:
+        return ""
+    x0, y0, x1, y1 = reach_box(ctl, prof)
+    if why == "bordo":
+        return tr("Già al bordo {0}: dopo l'homing la testa resta dentro il piano ({1:g} × {2:g} mm, scheda "
+                  "Macchina)", " / ".join(_sides(dx, dy)), round(x1 - x0, 1), round(y1 - y0, 1))
+    return tr("Passo accorciato: la testa si ferma a {0:g} mm dal bordo del piano ({1:g} × {2:g} mm, scheda Macchina)",
+              STEP_MARGIN, round(x1 - x0, 1), round(y1 - y0, 1))
+
+
+def _sides(dx, dy):
+    sides = []
+    if dx < 0:
+        sides.append(tr("sinistro"))
+    elif dx > 0:
+        sides.append(tr("destro"))
+    if dy > 0:
+        sides.append(tr("in alto"))
+    elif dy < 0:
+        sides.append(tr("in basso"))
+    return sides
+
 class JogPad(QWidget):
     """Frecce o joystick, Puntino e Lucciola, passi e «Continuo». get_feed() = velocità del jog (mm/min)."""
     # senza margine interno: nei mezzi pulsanti stretti (25 px) il margine del tema schiaccerebbe l'icona
@@ -602,11 +709,15 @@ class JogPad(QWidget):
             self._jog_sent = time.monotonic()
             self.ctl.goto_machine(mx, my, self.get_feed())
         else:
-            self._arrow_note("")
             self._cont = False
             s = self.step()
+            feed = self.get_feed()
+            ddx, ddy, why = clamp_step(self.ctl, self.get_profile(), self.get_head(), dx * s, dy * s, feed)
+            self._arrow_note(step_note(why, dx, dy, self.ctl, self.get_profile()))  # 0.23.18
+            if why == "bordo":
+                return
             self._jog_sent = time.monotonic()
-            self.ctl.jog(dx * s, dy * s, self.get_feed())
+            self.ctl.jog(ddx, ddy, feed)
 
     # ---- 0.21.2: la scheda rifiuta lo spostamento (rapporto 3802): mai più un clic che non fa niente in silenzio
     def _board_error(self, code, _text, line):

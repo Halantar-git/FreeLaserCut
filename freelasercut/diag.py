@@ -409,6 +409,14 @@ def env_text(win=None, code=""):
         doc = getattr(getattr(win, "editor", None), "doc", None)
         if doc is not None and hasattr(doc, "shapes"):
             lines.append(f"Forme nel progetto: {len(doc.shapes)}")
+        mem = getattr(win, "_riuso", None)  # 0.23.18: riuso del lavoro già preparato (core/riuso.py)
+        if mem is not None:
+            a = getattr(win, "acts", {}).get("job_reuse")
+            lines.append(f"Lavoro preparato: {mem.preparati} volte · riusato {mem.riusi} · senza impronta {mem.rinunce}"
+                         f" · ultima impronta {mem.ms_impronta:.0f} ms"
+                         + ("" if a is None or a.isChecked() else " · riuso spento dalle Preferenze")
+                         + (" · sospeso per questo disegno" if mem.sospeso else "")
+                         + (f" · motivo: {mem.ultimo_motivo}" if mem.ultimo_motivo else ""))
     except Exception:  # noqa: BLE001
         pass
     return "\n".join(lines) + "\n"

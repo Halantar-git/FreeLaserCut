@@ -20,6 +20,12 @@ class _View(QWidget):
     """Anteprima. 0.23.16 (rapporto AB59): rotella = ingrandisce dove sta il mouse, trascinare = sposta, doppio clic =
     tutta l'immagine; con «Solo una zona» si trascina un rettangolo e si vettorizza solo quello."""
 
+    # 0.23.18 (rapporto 1C49, Gregurio: «la rotella si blocca e poi ingrandisce»): la linea del tracciato è larga 1
+    # pixel. Con 1,4 pixel e l'antialiasing Qt passa per la strada lenta: su un disegno con 3 000 contorni ogni scatto
+    # della rotella costava 0,5–1,2 s (0.23.17, che tiene più contorni della 0.23.16); con 1 pixel 5–10 ms. Stessa
+    # scoperta della penna dell'anteprima del lavoro (0.23.9, test_v239_zoom_lavoro).
+    PEN_PX = 1.0
+
     zone_changed = Signal()
 
     def __init__(self):
@@ -142,7 +148,7 @@ class _View(QWidget):
             p.setOpacity(1.0)
         if self.path is not None:
             tf = QTransform.fromScale(k, -k) * QTransform.fromTranslate(tl.x(), tl.y() + self.h * k)
-            pen = QPen(self.color, 1.4)
+            pen = QPen(self.color, self.PEN_PX)
             pen.setCosmetic(True)
             p.setPen(pen)
             p.setTransform(tf)

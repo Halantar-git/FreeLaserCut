@@ -155,6 +155,24 @@ HELP = {
     "gcode_crlf": (tr("G-code con il fine riga di Windows"), tr("Il file salvato con «Salva G-code» usa il fine riga di "
                    "Windows (CR LF) invece di quello di sempre. Serve solo con le schede e i programmi che lo chiedono."),
                    None),
+    "miei_siti": (tr("I miei siti"), tr("Una rubrica dei siti che usi per preparare i lavori (generatori di scatole, "
+                  "immagini, caratteri…). Si trova in Strumenti, sotto MakerHub. Il sito si apre nel tuo browser; per "
+                  "qualche minuto FreeLaserCut guarda la cartella dei download e, se scarichi un file che sa leggere "
+                  "(SVG, DXF, immagini, progetti), ti propone di importarlo con un clic. Niente viene importato da solo. "
+                  "Si aprono solo indirizzi https://. L'elenco si può esportare e importare."), None),
+    "materials_export": (tr("Esporta la libreria dei materiali"), tr("Salva in un file (.flcmateriali) le voci che hai "
+                         "messo tu nella libreria dei materiali, ed eventualmente i materiali imparati dalle foto. Le "
+                         "tabelle dei produttori non ci vanno: sono già nel programma. Serve per ritrovare tutto dopo un "
+                         "cambio di computer o per dare i tuoi valori a qualcuno."), None),
+    "materials_import": (tr("Importa una libreria di materiali"), tr("Legge un file .flcmateriali e controlla ogni voce "
+                         "(le voci sbagliate si scartano e il programma dice quali). Scegli se aggiungerle alle tue o "
+                         "sostituire tutta la libreria; per le voci che hai già decidi se tenere le tue o quelle del "
+                         "file. Prima di scrivere FreeLaserCut salva da solo una copia della libreria di adesso, nella "
+                         "cartella delle impostazioni."), None),
+    "job_reuse": (tr("Riusa il lavoro già preparato"), tr("Contorno, Anteprima, Verifica e Avvio usano lo stesso lavoro "
+                  "finché niente cambia: FreeLaserCut confronta disegno, livelli, foto, macchina e opzioni con quelli "
+                  "dell'ultima preparazione, e al minimo cambiamento prepara tutto da capo. Se spegni la spunta il "
+                  "lavoro si prepara ogni volta, come nelle versioni precedenti."), None),
     "simplify": (tr("Semplifica tracciati"), tr("Ricostruisce i tracciati scelti con meno nodi: curve lisce e tratti "
                  "dritti che non si scostano dall'originale più della tolleranza. Utile dopo Vettorizza e sui DXF con "
                  "migliaia di segmenti. Linee aperte e chiuse restano tali, gli estremi e il punto di partenza non si "
@@ -685,7 +703,9 @@ HELP = {
                     ("J", tr("unisce due estremi selezionati in un punto solo, a metà strada")),
                     (tr("Maiusc+J"), tr("collega due estremi selezionati con un tratto dritto")),
                     (tr("Ctrl+clic su un'altra forma"), tr("la aggiunge: si possono collegare due tracciati")),
-                    (tr("Disponi → Allinea / Distribuisci"), tr("con dei nodi scelti, agiscono sui nodi"))]),
+                    (tr("Disponi → Allinea / Distribuisci"), tr("con dei nodi scelti, agiscono sui nodi")),
+                    (tr("mouse sul pulsante Nodi"), tr("la barretta con tutti i comandi dei nodi; la puntina la tiene "
+                                                       "aperta"))]),
     # 0.22.6 (rapporto 0573): i comandi dei nodi, anche nel menu del tasto destro dello strumento Nodi
     "node_break": (tr("Spezza qui"), tr("Strumento Nodi, clic destro su un nodo: un tracciato chiuso si apre lì, uno aperto "
                    "diventa due pezzi. Poi «Separa» li divide in oggetti. Da tastiera: B."), None),
@@ -696,6 +716,15 @@ HELP = {
                     "tastiera: S."), None),
     "node_fillet": (tr("Raccorda l'angolo…"), tr("Arrotonda lo spigolo del nodo con il raggio che scrivi. Da tastiera: A."),
                     None),
+    "node_symmetric": (tr("Maniglie simmetriche"), tr("Le due maniglie del nodo si mettono in linea e alla stessa lunghezza: "
+                       "la curva passa dal nodo in modo uguale dalle due parti. Dalla barretta dei nodi o dal clic destro "
+                       "sul nodo."), None),
+    "node_nohandles": (tr("Togli le maniglie"), tr("Toglie le due maniglie del nodo: diventa uno spigolo vivo e i tratti "
+                       "accanto partono dritti da lì. Per riaverle: «Nodo morbido». Dalla barretta dei nodi o dal clic "
+                       "destro sul nodo."), None),
+    "node_curve": (tr("Rendi curvo il tratto"), tr("Dà le maniglie a un tratto dritto, senza cambiarne la forma: poi lo "
+                   "pieghi trascinando le maniglie o il tratto. Dalla barretta dei nodi (con i due nodi del tratto "
+                   "selezionati) o dal clic destro sul tratto."), None),
     "node_insert": (tr("Inserisci un nodo qui"), tr("Strumento Nodi, clic destro su un tratto: aggiunge un nodo nel punto del "
                     "clic, senza cambiare la forma. Da tastiera: I."), None),
     "node_mid": (tr("Nodo a metà del tratto"), tr("Aggiunge un nodo a metà del tratto, senza cambiare la forma. Da tastiera: "

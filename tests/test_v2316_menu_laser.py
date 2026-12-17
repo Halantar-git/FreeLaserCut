@@ -50,8 +50,9 @@ rev = {v: k for k, v in w.acts.items()}
 OLD = ["connect", "home", "unlock_m", "frame", "verify", "preview", "start", "pause", "stop", "materials", "taratura",
        "material_test", "learned", "layers_as_default", "layers_factory", "fire_guard", "head_cam", "camera_calib",
        "zones", "phone", "rotary", "hours", "cool", "costs", "identify", "serial_speed", "k40_connect", "scan_offset", "autofocus",
-       "board_backup", "profile_export", "profile_import"]
-GROUPS = {"Materiali": ["materials", "taratura", "material_test", "learned"],
+       "board_backup", "profile_export", "profile_import",
+       "materials_export", "materials_import"]  # 0.23.18: esporta e importa la libreria dei materiali
+GROUPS = {"Materiali": ["materials", "taratura", "material_test", "learned", "materials_export", "materials_import"],
           "Livelli": ["layers_as_default", "layers_factory"], "Sicurezza": ["fire_guard", "zones", "cool"],
           "Telecamere": ["head_cam", "camera_calib"], "Ore, costi e manutenzione": ["costs", "hours"],
           "Configurazione della macchina": ["identify", "serial_speed", "k40_connect", "scan_offset", "autofocus",
@@ -79,7 +80,7 @@ groups = {x[0]: [k for k in x[1] if k != "-"] for x in t if not isinstance(x, st
 check("M2 sei sottomenu per argomento, con le voci giuste nell'ordine di prima", groups == GROUPS, groups)
 flat = [k for k in w.laser_menu_actions() if not k.isSeparator() and k.menu() is None]
 keys = [rev.get(a) for a in flat if rev.get(a) and not rev.get(a, "").startswith("kb_")]
-check("M3 nessuna azione persa o doppia: le 30 di prima più «Pause di raffreddamento…» e «Costi e preventivo del lavoro…», una volta sola", sorted(keys) == sorted(OLD) and
+check("M3 nessuna azione persa o doppia: le 30 di prima più «Pause di raffreddamento…», «Costi e preventivo del lavoro…» ed esporta/importa dei materiali (0.23.18), una volta sola", sorted(keys) == sorted(OLD) and
       len(keys) == len(set(keys)), sorted(set(OLD) ^ set(keys)))
 vis = sum(1 for a in w.m_laser.actions() if not a.isSeparator() and a.isVisible())
 check("M4 righe visibili nel menu: 18 (erano 31)", vis == 18, vis)
@@ -139,6 +140,24 @@ ARROW = re.compile(r"Laser (?:→|&rarr;) ([^\n]{0,140})")
 STOP = re.compile(r"[»*\"“”<(:;.,…]|\s—|\\n|'\)")
 
 
+# 0.23.18 (avanzo della 0.23.16): le frasi lunghe nei sorgenti sono spezzate in più stringhe su più righe
+# («… Laser → Sicurezza → "\n "Zone vietate…»): prima di cercare i percorsi le stringhe vicine si uniscono, e nei testi
+# (README, guida) le righe a capo dentro un paragrafo diventano spazi.
+GIUNTA_PY = re.compile(r'(["\'])[ \t]*\n[ \t]*(?:[rRfFbBuU]{1,2})?(["\'])')
+GIUNTA_TESTO = re.compile(r"(?<=\S)[ \t]*\n[ \t]*(?![-*#>|\d\n<])")
+
+
+def unisci(text, kind="py"):
+    if kind == "py":
+        return GIUNTA_PY.sub(lambda m: "" if m.group(1) == m.group(2) else m.group(0), text)
+    return GIUNTA_TESTO.sub(" ", text)
+
+
+def leggi(path):
+    text = open(path, encoding="utf-8").read()
+    return unisci(text, "py" if path.endswith(".py") else "testo")
+
+
 def written(text):
     for m in ARROW.finditer(text):
         rest = m.group(1).lstrip("«*\"„“ ")
@@ -175,25 +194,35 @@ bad = []
 sources = [f for f in glob.glob(os.path.join(ROOT, "freelasercut/**/*.py"), recursive=True)
            if not f.endswith(("schede_en.py", "schede_de.py"))]
 for f in sources + [os.path.join(ROOT, "README.md"), os.path.join(ROOT, "docs/costrutto.html")]:
-    for b in bad_paths(open(f, encoding="utf-8").read(), "it"):
+    for b in bad_paths(leggi(f), "it"):
         bad.append((os.path.relpath(f, ROOT), b))
 for f, lang in (("freelasercut/lucio/schede_en.py", "en"), ("freelasercut/lucio/schede_de.py", "de")):
-    for b in bad_paths(open(os.path.join(ROOT, f), encoding="utf-8").read(), lang):
+    for b in bad_paths(leggi(os.path.join(ROOT, f)), lang):
         bad.append((f, b))
 for lang in ("en", "de"):
     for v in LANG_FILES[lang].values():
         for b in bad_paths(v, lang):
             bad.append((lang + ".json", b))
-n_paths = sum(len(list(written(open(f, encoding="utf-8").read()))) for f in sources)
+n_paths = sum(len(list(written(leggi(f)))) for f in sources)
+spezzati = [f for f in sources if any(len(" ".join(x)) > len(" ".join(y)) for x, y in
+                                      zip(written(leggi(f)), written(open(f, encoding="utf-8").read())))]
 check("M8a la prova legge davvero i percorsi scritti nel programma (almeno 50)", n_paths >= 50, n_paths)
 check("M8 ogni percorso «Laser → …» scritto (programma, Lucio it/en/de, traduzioni en/de, README, guida) esiste nel "
       "menu vero", not bad, bad[:8])
 
 # ---- guasti voluti
+check("M8b le frasi spezzate su più righe si leggono intere (oggi 5 file del programma con percorsi spezzati)",
+      len(spezzati) >= 5, len(spezzati))
 fake = "Laser → Riconosci la macchina… e poi"
 check("X1 guasto voluto: un percorso senza il gruppo nuovo viene visto da M8", bool(bad_paths(fake, "it")))
 fake2 = "Laser → Sicurezza → Libreria materiali…"
 check("X2 guasto voluto: una voce nel gruppo sbagliato viene vista da M8", bool(bad_paths(fake2, "it")))
+fake3 = 'x = tr("Apri Laser → Configurazione della macchina → "\n          "Libreria materiali… per scegliere")\n'
+check("X4 guasto voluto: un percorso sbagliato spezzato su due righe viene visto da M8",
+      bool(bad_paths(unisci(fake3), "it")) and not bad_paths(fake3, "it"), bad_paths(unisci(fake3), "it"))
+fake4 = "Apri Laser → Configurazione della\nmacchina → Libreria materiali… per scegliere.\n"
+check("X5 guasto voluto: un percorso sbagliato a capo nel README viene visto da M8",
+      bool(bad_paths(unisci(fake4, "testo"), "it")), bad_paths(unisci(fake4, "testo"), "it"))
 sub = w.m_laser_groups[[k for k in w.m_laser_groups if k.replace("&", "") == "Sicurezza"][0]]
 sub.removeAction(w.acts["zones"])
 lost = sorted(set(OLD) - {rev.get(a) for a in w.laser_menu_actions()})

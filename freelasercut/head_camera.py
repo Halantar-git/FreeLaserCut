@@ -466,7 +466,16 @@ SAFE_MIN = 1.5  # mm: 0.23.15, margine dai bordi nei movimenti automatici delle 
 SAFE_MAX = 6.0  # mm: un $27 enorme non deve togliere mezzo piano
 
 
-def calibration_start(head, guess, bed, margin=START_MARGIN, unknown=START_UNKNOWN, safe=SAFE_MIN):
+def start_area(profile, ctl=None):
+    """0.23.18 (riesame della F, problema 8): l'area in cui può stare la testa per la partenza della calibrazione
+    completa: la zona sicura (corsa della scheda, area di targa) senza il suo margine, che calibration_start mette da
+    sé. Con un profilo senza eccessi e senza limiti software è il piano intero: (0, 0, bed_x, bed_y)."""
+    x0, y0, x1, y1 = safe_box(profile, ctl)
+    m = safe_margin(profile)
+    return (x0 - m, y0 - m, x1 + m, y1 + m)
+
+
+def calibration_start(head, guess, bed, margin=START_MARGIN, unknown=START_UNKNOWN, safe=SAFE_MIN, area=None):
     """Dove incidere il puntino della calibrazione perché la camera possa poi andarci sopra.
 
     Il puntino si incide con il laser in L0; per vederlo sotto il mirino la testa deve andare in L0 − O. Tutte e due
@@ -475,11 +484,14 @@ def calibration_start(head, guess, bed, margin=START_MARGIN, unknown=START_UNKNO
     Si sceglie il punto valido più vicino a dove è ora la testa.
     -> ((x, y), None) oppure (None, perché) se il piano è troppo piccolo per quella distanza."""
     bx, by = float(bed[0]), float(bed[1])
+    # 0.23.18: area ammessa (x0, y0, x1, y1) al posto del piano intero (vedi start_area). None = il piano, come prima
+    a0 = np.array([0.0, 0.0]) if area is None else np.array([float(area[0]), float(area[1])])
+    a1 = np.array([bx, by]) if area is None else np.array([float(area[2]), float(area[3])])
     g = np.zeros(2) if guess is None else np.asarray(guess, float).reshape(2)
     m = float(margin if guess is not None else unknown)
     for mm in (m, min(m, 10.0), float(safe)):  # 0.23.15: l'ultimo tentativo era a filo del bordo (0 mm)
-        lo = np.maximum([mm, mm], g + mm)  # L0 ≥ mm e L0 − g ≥ mm
-        hi = np.minimum([bx - mm, by - mm], np.array([bx, by]) + g - mm)  # L0 ≤ piano − mm e L0 − g ≤ piano − mm
+        lo = np.maximum(a0 + mm, a0 + g + mm)  # L0 ≥ bordo + mm e L0 − g ≥ bordo + mm
+        hi = np.minimum(a1 - mm, a1 + g - mm)  # L0 ≤ bordo − mm e L0 − g ≤ bordo − mm
         if np.all(lo <= hi):
             h = np.asarray(head if head is not None else ((lo + hi) / 2), float)
             p = np.clip(h, lo, hi)
@@ -1867,6 +1879,8 @@ class HeadMosaicJob(AutoCam):
     """Foto del piano a mosaico con la camera della testa (thread). Laser sempre spento.
     finished(immagine BGR del piano | None, testo)."""
 
+    incide = False  # 0.23.18: non incide dischi (messaggio dell'allarme 1)
+
     def __init__(self, ctl, cam, profile, model, zone, ppm=4.0, overlap=0.3):
         super().__init__(ctl, cam, profile, grid_n=1, method="mosaic")
         self.model = model
@@ -1887,10 +1901,14 @@ class HeadMosaicJob(AutoCam):
                 self._check()
                 self.progress.emit(i, total, tr("Foto {0} di {1}", i + 1, total))
                 target = self.model.head_for_camera(P)
-                tx, ty = clamp_to_bed(self.profile, *target)
+                # 0.23.18 (riesame della F, problema 5): con la zona «tutto il piano» la testa percorre da sola
+                # l'intera area del profilo: resta nella zona sicura delle calibrazioni (margine dai bordi, corsa della
+                # scheda, area di targa del modello). Prima: fra 0 e il bordo, senza margine. La foto si compone con
+                # la posizione letta dalla macchina, quindi fermarsi poco prima del bordo non la sposta
+                tx, ty = clamp_safe(self.profile, *target, self.ctl)
                 mx, my = self.profile.to_machine(tx, ty)
                 # 0.20.2: sempre dalla stessa parte (gioco delle cinghie), poi foto a macchina ferma
-                ax, ay = clamp_to_bed(self.profile, tx - 1.5, ty - 1.5)
+                ax, ay = clamp_safe(self.profile, tx - 1.5, ty - 1.5, self.ctl)
                 amx, amy = self.profile.to_machine(ax, ay)
                 self.ctl.goto_machine(amx, amy, 6000)
                 self.ctl.goto_machine(mx, my, 3000)

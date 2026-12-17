@@ -463,6 +463,24 @@ def _keep_open(edited, reread):
     return out
 
 
+def _keep_corners(edited, reread):
+    """0.23.18: rileggendo il tracciato, un nodo con le maniglie in linea torna «morbido»: così «Nodo ad angolo» (C) su
+    un nodo morbido non faceva niente, e le sue maniglie continuavano a muoversi insieme. Qui un nodo che la modifica ha
+    lasciato ad angolo resta ad angolo finché si resta nello strumento (stessi nodi negli stessi punti); la geometria
+    non cambia. Nel progetto si salva solo il tracciato: appena si sposta una maniglia lo spigolo è nel disegno."""
+    if len(edited) != len(reread):
+        return reread
+    for a, b in zip(edited, reread):
+        if a.closed != b.closed or len(a.nodes) != len(b.nodes):
+            continue
+        if not all(math.dist(x.pt(), y.pt()) < 1e-6 for x, y in zip(a.nodes, b.nodes)):
+            continue
+        for x, y in zip(a.nodes, b.nodes):
+            if y.smooth and not x.smooth:
+                y.smooth = False
+    return reread
+
+
 class NodeTool(Tool):
     """Modifica nodi. 0.19.5: i nodi di tutte le forme selezionate, più nodi selezionati insieme (Ctrl/Maiusc+clic,
     rettangolo sul vuoto, Ctrl+A), spostamento/elimina/tipo su tutti, unione di due estremi (J fonde, Maiusc+J
@@ -577,7 +595,7 @@ class NodeTool(Tool):
             for it in self.items:
                 it.began = False
                 reread = nodes.from_path(it.shape.path())
-                it.subs = _keep_open(it.subs, reread) if it.broken else reread
+                it.subs = _keep_corners(it.subs, _keep_open(it.subs, reread) if it.broken else reread)
             self.sel = [r for r in self.sel if self._valid(r)]
 
     # ---- ricerca sotto il mouse
@@ -951,6 +969,130 @@ class NodeTool(Tool):
             n_items = len(self.items)
             done = self._op(lambda: self._delete_segment(si, i, j), [kk])
             if len(self.items) > n_items:  # 0.20.6: la linea è stata divisa in due linee
+                self.ed.selection_changed.emit()
+                self.cv.status.emit(tr("Tratto tolto: ora sono due linee separate"))
+            return done
+        return False
+
+    # ---- barretta dei comandi dei nodi (0.23.18, Ale 16/12): comandi per nome, senza il mouse sopra il nodo
+    NODE_CMDS = ("delete", "break", "corner", "smooth", "symmetric", "nohandles", "fillet")
+    SEG_CMDS = ("mid", "straight", "curve", "cut_seg")
+    ALL_CMDS = NODE_CMDS + SEG_CMDS + ("join", "connect", "select_all")
+
+    def _take_ctx(self):
+        """Il nodo o il tratto del tasto destro, se il comando arriva da quel menu; dalla barretta non c'è, e allora
+        nodo e tratto «sotto il mouse» di prima non valgono (il mouse è sulla barretta)."""
+        ctx, self._ctx = self._ctx, None
+        self.hover = self.hover_seg = None
+        if ctx is None:
+            return
+        if self._stale():
+            return
+        node, seg = ctx[1], ctx[2]
+        if node is not None and self._valid(node[1:]):
+            self.hover = node
+        if seg is not None and self._valid((seg[0], seg[1], seg[2])) and self._valid((seg[0], seg[1], seg[3])):
+            self.hover_seg = seg
+
+    def chosen_segments(self, use_hover=True):
+        """Tratti su cui agire: quello del tasto destro, se c'è; altrimenti ogni tratto con tutti e due i nodi
+        selezionati. -> [(k, si, i, j)]"""
+        if use_hover and self.hover_seg is not None:
+            kk, si, i, j, t, q = self.hover_seg
+            return [(kk, si, i, j)]
+        by = {}
+        for k, si, ni in self.sel:
+            if self._valid((k, si, ni)):
+                by.setdefault((k, si), set()).add(ni)
+        out = []
+        for (k, si), chosen in sorted(by.items()):
+            out += [(k, si, i, j) for i, j in nodes.selected_segments(self.items[k].subs[si], chosen)]
+        return out
+
+    def panel_state(self):
+        """-> {comando: (si può, perché no)}. Lo usa la barretta per i pulsanti grigi e i suggerimenti."""
+        if self.drag is None and not self._txn and self.items and self._stale():
+            self._load(keep=True)  # mai a metà di un trascinamento: la barretta si aggiorna da sola ogni tanto
+        refs = [r for r in self.sel if self._valid(r)]
+        segs = self.chosen_segments(use_hover=False)  # il mouse è sulla barretta: conta solo la selezione
+        no_node = tr("Seleziona uno o più nodi (clic, Ctrl+clic o rettangolo)")
+        one = tr("Seleziona un nodo solo")
+        no_seg = tr("Seleziona i due nodi alle estremità del tratto")
+        st = {}
+        for c in ("delete", "corner", "smooth", "symmetric", "nohandles"):
+            st[c] = (bool(refs), no_node)
+        st["break"] = st["fillet"] = (len(refs) == 1, one if refs else no_node)
+        for c in ("mid", "straight", "curve"):
+            st[c] = (bool(segs), no_seg)
+        st["cut_seg"] = (len(segs) == 1, tr("Seleziona i due nodi di un tratto solo") if segs else no_seg)
+        ends = len(refs) == 2 and all(nodes.is_open_end(self.items[k].subs, si, ni) for k, si, ni in refs)
+        st["join"] = st["connect"] = (ends, tr("Seleziona due estremi di linee aperte"))
+        st["select_all"] = (bool(self.items), tr("Seleziona prima le forme da modificare"))
+        return st
+
+    def run(self, cmd):
+        """Un comando per nome (barretta dei nodi e tasto destro). -> True se è stato eseguito o spiegato."""
+        self._take_ctx()
+        if self._stale():
+            self._load(keep=True)
+        if cmd == "select_all":
+            self.select_all_nodes()
+            return True
+        if cmd in ("join", "connect"):
+            return self.join_selected("merge" if cmd == "join" else "connect")
+        if cmd in self.NODE_CMDS:
+            refs = self._targets()
+            if not refs:
+                self.cv.status.emit(tr("Seleziona uno o più nodi (clic, Ctrl+clic o rettangolo)"))
+                return True
+            ks = [r[0] for r in refs]
+            if cmd == "delete":
+                return self.delete_nodes(refs)
+            if cmd == "corner":
+                return self._op(lambda: [nodes.set_corner(self._node(r)) for r in refs], ks)
+            if cmd == "smooth":
+                return self._op(lambda: [nodes.set_smooth(self.items[r[0]].subs[r[1]], r[2]) for r in refs], ks)
+            if cmd == "symmetric":
+                return self._op(lambda: [nodes.set_symmetric(self.items[r[0]].subs[r[1]], r[2]) for r in refs], ks)
+            if cmd == "nohandles":
+                return self._op(lambda: [nodes.remove_handles(self._node(r)) for r in refs], ks)
+            if len(refs) != 1:
+                self.cv.status.emit(tr("Seleziona un nodo solo"))
+                return True
+            kk, si, ni = refs[0]
+            self.cur = kk
+            if cmd == "break":
+                self.sel = []
+                self.items[kk].broken = True
+                return self._op(lambda: nodes.break_at(self.items[kk].subs, si, ni), [kk])
+            return self.fillet_node(si, ni)
+        if cmd in self.SEG_CMDS:
+            segs = self.chosen_segments()
+            if not segs:
+                self.cv.status.emit(tr("Seleziona i due nodi alle estremità del tratto"))
+                return True
+            ks = [g[0] for g in segs]
+            if cmd == "straight":
+                return self._op(lambda: [nodes.straighten(self.items[k].subs[si], i, j) for k, si, i, j in segs], ks)
+            if cmd == "curve":
+                return self._op(lambda: [nodes.curve_segment(self.items[k].subs[si], i, j) for k, si, i, j in segs], ks)
+            if cmd == "mid":
+                by = {}
+                for k, si, i, j in segs:
+                    by.setdefault((k, si), []).append((i, j))
+                self.sel = []  # gli indici dei nodi cambiano
+                done = self._op(lambda: [nodes.insert_midpoints(self.items[k].subs[si], v) for (k, si), v in by.items()],
+                                ks)
+                self.cv.status.emit(tr("Nodi aggiunti: {0}", len(segs)))
+                return done
+            if len(segs) != 1:
+                self.cv.status.emit(tr("Seleziona i due nodi di un tratto solo"))
+                return True
+            kk, si, i, j = segs[0]
+            self.cur = kk
+            n_items = len(self.items)
+            done = self._op(lambda: self._delete_segment(si, i, j), [kk])
+            if len(self.items) > n_items:
                 self.ed.selection_changed.emit()
                 self.cv.status.emit(tr("Tratto tolto: ora sono due linee separate"))
             return done

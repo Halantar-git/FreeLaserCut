@@ -805,7 +805,8 @@ keys |= {"Non riesco a leggere il disegno arrivato ({0}).",
          "FreeLaserCut è occupato: il disegno entrerà appena chiudi la finestra aperta nel programma.",
          "La mappa di montaggio non è da tagliare: resta sul sito.",
          "Le scritte non sono arrivate: sul sito vanno convertite in tracciati."}
-check("testi da tradurre trovati", len(keys) == 31 and "Strumenti MakerHub" in keys and "MakerHub: ricevi qui i disegni" in keys,
+check("testi da tradurre trovati", len(keys) == 32 and  # 0.23.18: la scheda di «I miei siti» dice che sta sotto MakerHub
+      "Strumenti MakerHub" in keys and "MakerHub: ricevi qui i disegni" in keys,
       len(keys))
 menu_names = {"en": "File → Import", "es": "Archivo → Importar", "fr": "Fichier → Importer", "pt": "Arquivo → Importar"}
 for lang in ("en", "es", "fr", "pt"):

@@ -330,6 +330,11 @@ class ZoomView(QGraphicsView):
 class PreviewDialog(QDialog):
     """Simulazione del lavoro: percorsi colorati per potenza, cursore temporale, resa realistica sul materiale."""
 
+    # 0.23.18 (Ale, 17/12): i tratti accesi dell'anteprima a 1 pixel, come il piano (0.23.9) e Vettorizza (rapporto
+    # 1C49). Con 1,2 pixel e l'antialiasing Qt passa per la strada lenta: su 55 000 tratti curvi uno scatto della
+    # rotella costava 28–41 ms contro 10 (misura del 17/12, test_v2318_anteprima_penna)
+    PEN_PX = 1.0
+
     def __init__(self, pv, job, profile, bed, parent=None):
         super().__init__(parent)
         self.setWindowTitle(tr("Anteprima del lavoro"))
@@ -527,7 +532,7 @@ class PreviewDialog(QDialog):
             for lvl, p in levels.items():
                 it = QGraphicsPathItem(p)
                 col = QColor.fromHsvF(0.08, 0.85, 0.35 + 0.65 * lvl / 8)
-                pen = QPen(col, 1.2)
+                pen = QPen(col, self.PEN_PX)
                 pen.setCosmetic(True)
                 it.setPen(pen)
                 self.scene.addItem(it)

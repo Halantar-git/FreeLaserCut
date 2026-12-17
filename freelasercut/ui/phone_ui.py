@@ -365,16 +365,14 @@ class PhoneControl(QObject):
             return
         # dentro il piano, come il joystick: su una macchina senza limiti software più tocchi da 50 mm non devono
         # portare la testa contro il telaio
-        from .jogpad import JoyJog, reach_box
+        from .jogpad import JoyJog, clamp_step
 
         try:
             hp = self.win.canvas.head_pos()
-            x0, y0, x1, y1 = reach_box(self.ctl, self.win.profile)
         except Exception:  # noqa: BLE001
             hp = None
         if hp is None:
             return
-        m = JoyJog.MARGIN
         now = time.monotonic()
         if now < self._hold_until:
             return
@@ -383,13 +381,15 @@ class PhoneControl(QObject):
             # la posizione letta dalla scheda arriva in ritardo (ogni 0,2 s): con più tocchi di fila si parte da dove
             # la testa sta andando, non da dove risultava, se no la somma dei tocchi supererebbe il bordo
             hx, hy = self._plan[0], self._plan[1]
-        mx = min(hx + dx * step, max(hx, x1 - m)) if dx > 0 else max(hx + dx * step, min(hx, x0 + m)) if dx < 0 else hx
-        my = min(hy + dy * step, max(hy, y1 - m)) if dy > 0 else max(hy + dy * step, min(hy, y0 + m)) if dy < 0 else hy
-        if abs(mx - hx) < 0.005 and abs(my - hy) < 0.005:
+        feed = max(self._feed(), 1.0)
+        # 0.23.18: lo stesso aiuto delle frecce del programma (jogpad.clamp_step); dal telefono vale anche senza homing,
+        # come prima
+        ddx, ddy, why = clamp_step(self.ctl, self.win.profile, (hx, hy), dx * step, dy * step, feed, always=True)
+        mx, my = hx + ddx, hy + ddy
+        if why == "bordo" or (abs(ddx) < 0.005 and abs(ddy) < 0.005):
             self._log("freccia dal telefono: la testa è già al bordo del piano")
             return
-        feed = max(self._feed(), 1.0)
-        self.ctl.jog(mx - hx, my - hy, feed)
+        self.ctl.jog(ddx, ddy, feed)
         start = max(now, self._plan[2]) if self._plan is not None else now
         self._plan = (mx, my, start + math.hypot(mx - hx, my - hy) / (feed / 60.0))
         self._log(f"freccia dal telefono ({dx:+.0f}, {dy:+.0f}) × {step:g} mm")

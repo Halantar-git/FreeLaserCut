@@ -790,6 +790,12 @@ class Editor(QObject):
         if not groups and not split:
             if any(s.locked for s in self.selection):
                 self.message.emit(tr("Separa: la forma è bloccata (tasto destro → Sblocca)"))
+            elif any(len(ops.break_apart(s) or []) > 1 for s in paths):
+                # 0.23.18 (rapporto 2B0F: un SVG con il contorno e 44 decori dentro, «Separa» diceva solo «niente da
+                # separare»): i pezzi ci sono, ma stanno tutti dentro un contorno, e Separa tiene ogni buco con il suo
+                # contorno. Il comando giusto è Scomponi: lo si dice
+                self.message.emit(tr("Separa tiene insieme un contorno e quello che ha dentro: qui i pezzi stanno "
+                                     "tutti dentro un solo contorno. Per dividerli uno per uno usa Scomponi (Alt+B)"))
             else:
                 self.message.emit(tr("Niente da separare: seleziona un gruppo o un tracciato fatto di più figure "
                                      "staccate"))

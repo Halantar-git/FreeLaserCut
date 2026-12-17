@@ -267,6 +267,11 @@ class GrblController(QObject):
         # «homed» non si azzera con gli allarmi né con i riavvii da soli della scheda: dice solo che le coordinate
         # macchina sono quelle dell'homing (lo 0 è l'angolo dell'homing), non che la posizione sia ancora garantita
         self.homed_once = False
+        # 0.23.18 (riavvii da soli del Falcon A1 di Roberto C.): la scheda si è riavviata senza che lo chiedessimo dopo
+        # un homing di questo collegamento. La posizione che riporta dopo non è garantita: Contorno e Avvio con la
+        # partenza dalle coordinate della macchina chiedono prima l'homing. Si toglie con il prossimo homing riuscito
+        # e a ogni collegamento nuovo. Lo Stop (reset chiesto da noi) non lo mette.
+        self.lost_after_reboot = False
         self.negative_space = None
         self.sim_travel = None  # 0.21.2: corsa del simulatore (X, Y) in mm; la mette la finestra principale
         self.reboots = 0  # 0.21.2: riavvii della scheda non chiesti, da quando FreeLaserCut è aperto
@@ -419,6 +424,7 @@ class GrblController(QObject):
         self.homed = False
         self._bf_max = None  # 0.23.9: un'altra scheda, altri posti
         self.homed_once = False
+        self.lost_after_reboot = False  # 0.23.18: collegamento nuovo
         self._zone_jog_ok = self._zone_zero_ok = False  # 0.23.10: le domande delle zone valgono per un collegamento
         self._check_space = False
         self.board_settings = {}
@@ -1725,6 +1731,18 @@ class GrblController(QObject):
             n += int((fine - nxt) // every) + 1
         return n, n * durata
 
+    def cool_pause_left(self):
+        """0.23.18: secondi che mancano alla fine della pausa di raffreddamento in corso (0 se non c'è o se è già
+        scaduta e aspetta Riprendi). Serve all'ora della fine: cool_left conta solo le pause che verranno."""
+        c = self._cool
+        p = c["paused"] if c is not None else None
+        if not p:
+            return 0.0
+        try:
+            return max(0.0, float(p["t_end"]) - time.monotonic())
+        except (KeyError, TypeError, ValueError):
+            return 0.0
+
     def cool_pausing(self):
         """La pausa di raffreddamento in corso ({"for_s", "auto", "t_end", "t0"}) o None."""
         c = self._cool
@@ -2428,6 +2446,7 @@ class GrblController(QObject):
                 self.negative_space = mx < -1.0 or my < -1.0
                 self.homed = True
                 self.homed_once = True
+                self.lost_after_reboot = False  # 0.23.18: l'homing ha ritrovato la posizione
                 self.homed_changed.emit(True, self.negative_space)
             if self._job_active and self._job_done >= self._job_total:
                 # tutte le righe sono nella scheda, ma gli ultimi movimenti sono ancora nel suo buffer:
@@ -2615,6 +2634,8 @@ class GrblController(QObject):
             asked = time.time() - self._reset_asked_t < 8.0 or (chk0 is not None and chk0.get("exiting"))
             if not asked:
                 self.reboots += 1
+                if self.homed_once:
+                    self.lost_after_reboot = True  # 0.23.18: vedi __init__
                 if self.homed:
                     self.homed = False
                     self.homed_changed.emit(False, self.negative_space)

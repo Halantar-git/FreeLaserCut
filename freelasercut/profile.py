@@ -204,6 +204,13 @@ class MachineProfile:
                "br": (bx - margin, by - margin), "c": (bx / 2, by / 2)}
         return pts.get(k)
 
+    def rest_point(self, margin=10.0):
+        """0.23.18 (rapporto 7DE2): dove va la testa alla fine di un lavoro di prova (test materiale, prova della
+        scansione, rilievo, cucina): il parcheggio scelto in Macchina → «Dopo l'homing» o, se non c'è, vicino a casa
+        (`home_point`). Prima andava sempre nel punto 0,0 del piano: l'angolo davanti a sinistra anche con l'homing da
+        un'altra parte, ed esattamente sul bordo."""
+        return self.park_point(margin) or self.home_point(margin)
+
     def travel_speed(self):
         """0.21.2: velocità degli spostamenti a vuoto se «Spostamenti a vuoto più lenti» è acceso, altrimenti None.
         Fra 100 mm/min e la velocità massima della scheda."""

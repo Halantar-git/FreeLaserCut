@@ -221,7 +221,8 @@ L = [ln for ln in L if ln]
 check("B intestazione: G90 G21, laser spento, origine azzerata (G10 L2 P2 + G55), aria spenta, poi M4",
       L[:7] == ["G90 G21", "M5 S0", "G10 L2 P2 X0 Y0", "G55", "M9", "M4 S0", L[6]] and L[6].startswith("G0"), L[:7])
 check("B solo potenza dinamica: nessun M3 nel lavoro", not any(ln.startswith("M3") for ln in L))
-check("B fine: laser spento, ritorno a X0 Y0, G54", L[-3:] == ["M5 S0", "G0 X0 Y0", "G54"], L[-3:])
+# 0.23.18 (rapporto 7DE2): non più nel punto 0,0 del piano, ma vicino a casa a 10 mm dai bordi (o al parcheggio)
+check("B fine: laser spento, ritorno vicino a casa (X10 Y10), G54", L[-3:] == ["M5 S0", "G0 X10 Y10", "G54"], L[-3:])
 i0 = [i for i, ln in enumerate(L) if ln == "M0"]
 check("B una sola pausa per girare, con il laser spento prima e riacceso dopo", len(i0) == 1 and L[i0[0] - 1] == "M5 S0"
       and L[i0[0] + 1] == "M4 S0" and p.pauses == 1 and len(job.pauses) == 1)
@@ -340,8 +341,9 @@ if UI == "classica":
     t_ = time.time()
     while "ok" not in done and time.time() - t_ < 90:
         spin(0.05)
-    check("B simulatore: il lavoro finisce senza errori della scheda, laser spento, testa a casa", done.get("ok") is True
-          and not errs_ and ctl.sim.power == 0 and [round(v) for v in ctl.last_status["MPos"][:2]] == [0, 0],
+    check("B simulatore: il lavoro finisce senza errori della scheda, laser spento, testa vicino a casa (10, 10)",
+          done.get("ok") is True
+          and not errs_ and ctl.sim.power == 0 and [round(v) for v in ctl.last_status["MPos"][:2]] == [10, 10],
           (done, errs_[:1], ctl.last_status.get("MPos")))
     ctl.disconnect_port()
     spin(0.3)

@@ -102,7 +102,7 @@ src = open(os.path.join(ROOT, "freelasercut", "ui", "main_window.py"), encoding=
 i_g, i_n, i_s = src.index("_banco.guard_start()"), src.index("startup_guard.note_start(win)"), \
     src.index("    win.show()\n    startup_guard.done()")
 check("K8 nell'avvio: dopo la guardia del Banco e subito prima di win.show()", i_g < i_n < i_s
-      and src[i_n:i_s].count("\n") <= 1, (i_g, i_n, i_s))
+      and src[i_n:i_s].count("\n") <= 2, (i_g, i_n, i_s))  # 0.23.18: in mezzo c'è solo stage("mostra")
 
 
 # guasto messo apposta: la riga legge la scelta salvata (come la riga di prima) invece di quella usata

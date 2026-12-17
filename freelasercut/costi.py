@@ -130,6 +130,20 @@ def pulisci_preventivo(d):
     return out
 
 
+def materiale_dai_livelli(layers):
+    """0.23.18 (proposta dei costi 2.3): il materiale da proporre nel preventivo, preso dai livelli che lavorano
+    (uscita accesa). Contano prima i livelli di taglio (Linea): sono quelli che fanno i pezzi; se nessuno di loro sa il
+    materiale, tutti. Più materiali diversi: nessuna proposta (non si indovina). -> «Pioppo 3 mm» oppure ""."""
+    usati = [cs for cs in layers if getattr(cs, "output", True) is not False and hasattr(cs, "material_label")]
+    for gruppo in ([cs for cs in usati if cs.mode == "line"], usati):
+        nomi = {cs.material_label() for cs in gruppo} - {""}
+        if len(nomi) == 1:
+            return nomi.pop()
+        if len(nomi) > 1:
+            return ""
+    return ""
+
+
 def preventivo_vuoto(d):
     """True se il preventivo è quello di serie (non serve salvarlo nel progetto)."""
     return pulisci_preventivo(d) == pulisci_preventivo({})
@@ -150,7 +164,44 @@ class Archivio:
         self.macchine, self.generali, self.materiali = {}, pulisci_generali({}), {}
         self.nota = ""  # "", "riserva", "rovinato"
         self.errore = ""
+        self._mtime = None
         self._leggi()
+        self._segna()
+
+    def _impronta(self):
+        st = os.stat(self.path)
+        return (st.st_mtime_ns, st.st_size)
+
+    def _segna(self):
+        try:
+            self._mtime = self._impronta()
+        except OSError:
+            self._mtime = None
+
+    def _rileggi(self):
+        """Prima di ogni modifica: il file com'è adesso (un'altra finestra di FLC può averlo cambiato), così la modifica
+        si aggiunge e non cancella quella dell'altra. Se il file non si legge, resta quello che c'è in memoria."""
+        try:
+            if os.path.exists(self.path):
+                self.macchine, self.generali, self.materiali = self._carica(self.path)
+                self._segna()
+        except Exception:  # noqa: BLE001 — rovinato: messo da parte, così la copia di riserva buona non viene coperta
+            try:
+                os.replace(self.path, self.path + time.strftime(".rovinato-%Y%m%d-%H%M%S"))
+                self.nota = "rovinato"
+            except OSError:
+                pass
+
+    def aggiorna_da_file(self):
+        """Per chi mostra i valori (apertura della finestra): rilegge solo se il file è cambiato. -> True se ha riletto."""
+        try:
+            mt = self._impronta()
+        except OSError:
+            return False
+        if mt == self._mtime:
+            return False
+        self._rileggi()
+        return True
 
     def _carica(self, path):
         with open(path, encoding="utf-8") as fh:
@@ -199,6 +250,7 @@ class Archivio:
                     pass
             safe_write.write_text(self.path, text)
             self.errore = ""
+            self._segna()
             return True
         except Exception as exc:  # noqa: BLE001
             self.errore = str(exc)
@@ -209,6 +261,7 @@ class Archivio:
 
     def set_macchina(self, key, d):
         nuovo = pulisci_macchina(d)
+        self._rileggi()
         if self.macchine.get(key) == nuovo:
             return True
         self.macchine[str(key)[:120]] = nuovo
@@ -216,6 +269,7 @@ class Archivio:
 
     def set_generali(self, d):
         nuovo = pulisci_generali(d)
+        self._rileggi()
         if nuovo == self.generali:
             return True
         self.generali = nuovo
@@ -229,6 +283,7 @@ class Archivio:
         if not nome:
             return False
         nuovo = pulisci_materiale({"prezzo": prezzo, "unita": unita})
+        self._rileggi()
         if self.materiali.get(nome) == nuovo:
             return True
         self.materiali.pop(nome, None)

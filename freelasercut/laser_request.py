@@ -169,6 +169,52 @@ def known(marca, modello, names=None, producers=None):
     return [n for s, n in punti if s >= best - 1.0][:4]
 
 
+# ---- 0.23.18 (lotto rapporti 15/12, punto 3): scritte dell'etichetta e area letta dalla scheda ---------------------
+# Rapporti veri: «vevor» + «danger», «tts» + «laser radiation avoid», «tts» + «wavelength:450nm». Chi cerca il nome del
+# modello sulla macchina trova per prima la targhetta gialla di sicurezza e copia quella. Solo frasi che in un nome di
+# modello non ci sono: nessun nome del catalogo deve farle scattare (controllato nella prova).
+_ETICHETTA = re.compile(
+    r"\b(?:danger|warning|caution|avoid|exposure|pericolo|attenzione|achtung|gefahr|warnung|peligro|danger)\b"
+    r"|laser\s*radiation|radiazione\s*laser|laserstrahlung|output\s*power|max(?:imum)?\.?\s*output|wave\s*length"
+    r"|lunghezza\s*d['’]?\s*onda|wellenl[aä]nge|\bclass(?:e|se)?\s*(?:4|iv|3b|iiib)\b|\b\d{3,4}\s*nm\b", re.I)
+
+
+def label_text(marca, modello):
+    """True se quello che è stato scritto sembra la scritta di sicurezza dell'etichetta e non il nome del modello."""
+    return bool(_ETICHETTA.search(f"{str(marca or '')[:200]} {str(modello or '')[:200]}"))
+
+
+AREA_TOL = 6.0  # mm: la corsa letta dalla scheda e l'area del catalogo non coincidono sempre (es. 363 contro 358)
+
+
+def same_area(area, catalog=None, tol=AREA_TOL, text=""):
+    """I modelli del catalogo con l'area di lavoro letta dalla scheda ($130 × $131), entro `tol` mm per asse.
+    Al più quattro: prima quelli della marca scritta in `text` (410 × 400 lo hanno in tanti), poi i più vicini.
+    [] se l'area non si sa."""
+    try:
+        ax, ay = (float(v) for v in area)
+    except (TypeError, ValueError):
+        return []
+    if not (10.0 <= ax <= 5000.0 and 10.0 <= ay <= 5000.0):
+        return []
+    if catalog is None:
+        from . import machines
+
+        catalog = machines.CATALOG
+    parole = set(_gettoni(str(text or "")[:400]))
+    out = []
+    for c in catalog:
+        try:
+            dx, dy = abs(float(c[2]) - ax), abs(float(c[3]) - ay)
+        except (TypeError, ValueError, IndexError):
+            continue
+        if dx <= tol and dy <= tol:
+            marca = [t for t in _gettoni(c[1]) if t not in GENERICHE]
+            scritta = bool(marca) and all(t in parole for t in marca)
+            out.append((not scritta, dx + dy, str(c[0])))
+    return [n for _s, _d, n in sorted(out)][:4]
+
+
 def board_text(settings, info):
     """Quello che la scheda dice di sé, ripulito: righe di $I sul firmware e impostazioni numeriche. '' se non c'è."""
     out = []

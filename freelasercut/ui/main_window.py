@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import __version__, diag as _diag, gcode_preview, heartbeat, impostazioni
-from ..core import gcode, geom, io_formats, materials, ops, resume, variables
+from ..core import gcode, geom, io_formats, materials, ops, resume, riuso, variables
 from ..core.document import Document, GroupShape, ImageShape, PathShape, origins, set_origin
 from ..grbl import K40_PORT, SIM_PORT, GrblController, list_serial_ports
 from ..grbl_codes import STATE_COLORS
@@ -210,6 +210,7 @@ class MainWindow(QMainWindow):
         self.bed = self.canvas  # compatibilità con il pannello Camera
         self.job = None
         self.job_preview = None
+        self._riuso = riuso.Memoria()  # 0.23.18: l'ultimo lavoro preparato, riusato se niente è cambiato (core/riuso)
         self.job_preview_off = None
         self._pending_start = None
         self._interrupted = None  # (righe, riga raggiunta) per la ripresa
@@ -449,6 +450,10 @@ class MainWindow(QMainWindow):
             "node_corner": A(tr("Nodo ad angolo") + "\tC", lambda: self._node_cmd(Qt.Key_C), None, None),
             "node_smooth": A(tr("Nodo morbido") + "\tS", lambda: self._node_cmd(Qt.Key_S), None, None),
             "node_fillet": A(tr("Raccorda l'angolo…") + "\tA", lambda: self._node_cmd(Qt.Key_A), None, None),
+            # 0.23.18 (Ale, 16/12): comandi nuovi, anche nella barretta dei nodi
+            "node_symmetric": A(tr("Maniglie simmetriche"), lambda: self._node_run("symmetric"), None, None),
+            "node_nohandles": A(tr("Togli le maniglie"), lambda: self._node_run("nohandles"), None, None),
+            "node_curve": A(tr("Rendi curvo il tratto"), lambda: self._node_run("curve"), None, None),
             "node_insert": A(tr("Inserisci un nodo qui") + "\tI", lambda: self._node_cmd(Qt.Key_I), None, None),
             "node_mid": A(tr("Nodo a metà del tratto") + "\tM", lambda: self._node_cmd(Qt.Key_M), None, None),
             "node_straight": A(tr("Raddrizza il tratto") + "\tL", lambda: self._node_cmd(Qt.Key_L), None, None),
@@ -565,7 +570,10 @@ class MainWindow(QMainWindow):
             "kb_glow": A(tr("Lucciola: accendi / spegni"), lambda: self.kb_glow(), KB_JOG["glow"]),  # 0.21.2
             **{f"kb_step_{i}": A(tr("Passo del jog: {0:g} mm", st), lambda _=False, st=st: self.kb_step(st), f"Alt+{i}")
                for i, st in enumerate(KB_STEPS, 1)},
-            "frame": A(tr("Contorno"), lambda: self.frame_job("box"), "Ctrl+Shift+F", "frame"),
+            # 0.23.18 (rapporto B945): il comando Contorno (menu, scorciatoia, barra personalizzata) fa come il
+            # pulsante del pannello Laser: con il puntino se «Il pulsante Contorno usa sempre il puntino» è spuntato.
+            # Prima era sempre a laser spento
+            "frame": A(tr("Contorno"), lambda: self.frame_job(self._frame_kind()), "Ctrl+Shift+F", "frame"),
             "verify": A(tr("Verifica il lavoro"), self.verify_job, "Ctrl+Shift+K", "verify"),
             "start": A(tr("Avvia il lavoro"), self.start_job, "Ctrl+Return", "play"),
             "pause": A(tr("Pausa / riprendi"), self._toggle_pause, "Ctrl+Space", "pause"),
@@ -603,6 +611,10 @@ class MainWindow(QMainWindow):
             "makerhub_receive": A(tr("MakerHub: ricevi qui i disegni"), self.makerhub_receive, None, None,
                                   tr("I disegni fatti con gli strumenti di MakerHub arrivano sul piano di lavoro con "
                                      "il loro pulsante «Manda a FreeLaserCut», senza scaricarli"), checkable=True),
+            # 0.23.18 (proposta di universalecinema-boop): la rubrica dei siti dell'utente
+            "miei_siti": A(tr("Aggiungi o modifica…"), self.miei_siti_dialog, None, None,
+                           tr("I siti che usi per preparare i lavori: si aprono nel browser e il file scaricato si "
+                              "importa con un clic")),
             "admin_code": A(tr("Funzioni in prova…"), self.admin_dialog, None, None,
                             tr("Sblocca le funzioni ancora in prova con il codice amministratore")),
             "sculpt": A(tr("Scultura 3D da modello…"), self.sculpt_dialog, None, "sculpt",
@@ -616,6 +628,12 @@ class MainWindow(QMainWindow):
             "variables": A(tr("Testo variabile…"), self.variables_dialog, None, "variable",
                            tr("Numeri di serie, data e campi da CSV nei testi")),
             "materials": A(tr("Libreria materiali…"), self.material_library, "Ctrl+M", "library"),
+            # 0.23.18: la libreria dei materiali in un file e ritorno (cambio di PC)
+            "materials_export": A(tr("Esporta la libreria dei materiali…"), self._materials_export, None, None,
+                                  tr("Salva in un file le tue voci della libreria dei materiali")),
+            "materials_import": A(tr("Importa una libreria di materiali…"), self._materials_import, None, None,
+                                  tr("Aggiunge le voci di un file alla tua libreria dei materiali, oppure la "
+                                     "sostituisce")),
             "material_test": A(tr("Test materiale…"), self.material_test, None, "grid",
                                tr("Griglia potenza × velocità per trovare i valori giusti di un materiale")),
             # 0.23.15 (richiesta di Costanzo): ore di laser acceso, divise fra incisione e taglio, e promemoria
@@ -745,6 +763,10 @@ class MainWindow(QMainWindow):
                             lambda on: self.qs.setValue("gcode_crlf", "true" if on else "false"), None, None,
                             tr("Per le schede e i programmi che leggono il file del lavoro solo con il fine riga di "
                                "Windows. Di solito non serve."), checkable=True),
+            "job_reuse": A(tr("Riusa il lavoro già preparato quando niente è cambiato"), self._set_job_reuse, None, None,
+                           tr("Contorno, Anteprima e Avvio non preparano di nuovo il lavoro se disegno, livelli, "
+                              "macchina e opzioni sono gli stessi dell'ultima volta: sui lavori grandi si risparmia "
+                              "l'attesa. Spenta, il lavoro si prepara ogni volta da capo."), checkable=True),
             "update_auto": A(tr("Controlla gli aggiornamenti ogni giorno"), lambda on: self.updates.set_enabled(on), None, None,
                              tr("All'avvio, al massimo una volta al giorno, FreeLaserCut chiede a GitHub qual è l'ultima "
                                 "versione. Non invia dati tuoi e non scarica niente senza chiedere."), checkable=True),
@@ -924,6 +946,12 @@ class MainWindow(QMainWindow):
         a["makerhub_site"].setIcon(makerhub.icon())
         m.addAction(a["makerhub_site"])
         m.addAction(a["makerhub_receive"])
+        # 0.23.18: «I miei siti» subito sotto MakerHub (che resta primo); con l'elenco vuoto c'è solo «Aggiungi…»
+        from .miei_siti_ui import MieiSiti
+
+        self.m_miei_siti = m.addMenu(tr("I miei siti"))
+        self.m_miei_siti.menuAction().setProperty("help_key", "miei_siti")
+        self.miei_siti = MieiSiti(self, self.m_miei_siti)
         m.addSeparator()
         for k in self.TOOLS_MENU[self.TOOLS_MENU.index("-") + 1:]:
             m.addAction(a[k])
@@ -933,7 +961,8 @@ class MainWindow(QMainWindow):
         # ordine; quelli che si aprono ogni tanto stanno in sottomenu per argomento (stesse azioni, stesse scorciatoie)
         self.m_laser = menu(tr("&Laser"), [
             "connect", "-", "home", "unlock_m", "-", "frame", "verify", "preview", "-", "start", "pause", "stop", "-",
-            (tr("Materiali"), ["materials", "taratura", "material_test", "learned"]),
+            (tr("Materiali"), ["materials", "taratura", "material_test", "learned", "materials_export",
+                               "materials_import"]),
             (tr("Livelli"), ["layers_as_default", "layers_factory"]),
             (tr("Sicurezza"), ["fire_guard", "zones", "cool"]),
             (tr("Telecamere"), ["head_cam", "camera_calib"]),
@@ -973,6 +1002,7 @@ class MainWindow(QMainWindow):
         hm.insertMenu(hm.actions()[1], self.m_help_level)  # lo stesso sottomenu di Impostazioni: un solo pallino
         self.acts["update_auto"].setChecked(self.updates.enabled())
         self.acts["gcode_crlf"].setChecked(self.qs.value("gcode_crlf", "false") in (True, "true"))
+        self.acts["job_reuse"].setChecked(self.qs.value("job_reuse", "true") not in (False, "false"))
         self.acts["update_auto"].setVisible(self.updates.mode in ("installer", "appimage"))  # Store e git: da sé
         self.acts["update_preview"].setChecked(self.updates.preview())
         self.acts["update_preview"].setVisible(self.updates.mode in ("installer", "appimage"))
@@ -1321,6 +1351,9 @@ class MainWindow(QMainWindow):
                 tools.addSeparator()
             else:
                 tools.addAction(self.tool_actions[name])
+        # 0.23.18 (Ale, 16/12): passando sul pulsante Nodi, la barretta con tutti i comandi dei nodi
+        from .nodi_barra import NodeBar
+        self.node_bar = NodeBar(self, tools.widgetForAction(self.tool_actions["nodes"]), "right")
         # 0.19.2: sotto «Posiziona laser», un po' staccati: un pulsante che raccoglie gli altri strumenti del menu
         # Strumenti e, subito sotto, quello di MakerHub (senza menu: apre il loro sito, dove si sceglie lo strumento)
         gap = QWidget()
@@ -1424,6 +1457,7 @@ class MainWindow(QMainWindow):
         self._place_anchor_only = False  # 0.23.1: è cambiato solo il punto (non la partenza)
         self.laser.anchor.changed.connect(lambda *_: self._place_later(True))
         self.laser.start_from.currentIndexChanged.connect(lambda *_: self._place_later(False))
+        self.laser.anchor_all.toggled.connect(lambda *_: self._place_later(False))  # 0.23.18
         self.laser.b_goto_anchor.clicked.connect(self.goto_anchor)
         self.laser.inv_x.toggled.connect(lambda on: self.set_axis_inverted("x", on))
         self.laser.inv_y.toggled.connect(lambda on: self.set_axis_inverted("y", on))
@@ -1692,7 +1726,7 @@ class MainWindow(QMainWindow):
         c.goto_requested.connect(self.goto_bed)
         c.live_moved.connect(self._live_moved)  # 0.23.9
         c.context_requested.connect(self.open_context_menu)  # 0.18.6: solo nella classica (vedi open_context_menu)
-        c.jog_requested.connect(lambda dx, dy: ctl.jog(dx * self.move.step(), dy * self.move.step(), self.move.feed.value()))
+        c.jog_requested.connect(self._jog_passo)  # 0.23.18: dentro il piano dopo l'homing (jogpad.clamp_step)
         e.message.connect(lambda t: self.statusBar().showMessage(t, 5000))
         e.history_changed.connect(self._update_title)
         e.history_changed.connect(self._update_undo)
@@ -1729,6 +1763,7 @@ class MainWindow(QMainWindow):
         zone_ui.attach(self)  # 0.23.9: zone vietate alla testa (controllo della scheda e disegno sul piano)
         ctl.settings_ready.connect(self._auto_identify)
         ctl.settings_ready.connect(self._check_board_travel)  # 0.21.2
+        ctl.settings_ready.connect(self._check_fast_travel)  # 0.23.18
         # 0.23.12 (Jens, Ortur R2): rimette $1 com'era se una calibrazione non ci è riuscita da sola
         from .motori_ui import Custode
 
@@ -1866,6 +1901,7 @@ class MainWindow(QMainWindow):
         self._sync_auto_name()
         self._update_title()
         self.job = None  # il lavoro va rigenerato
+        self._riuso.disegno_cambiato()  # 0.23.18: libera la memoria (a decidere il riuso è comunque l'impronta)
         self._big_photo_ok = False
         self._marks_clear()  # 0.23.12: le spunte dei livelli finiti valgono finché il disegno resta quello
         if not (self.ctl.job_active or self.ctl.checking):
@@ -3640,6 +3676,50 @@ class MainWindow(QMainWindow):
                           (tr("Ignora"), lambda: (self.qs.setValue("travel_dismissed", tag), self.banner.hide()))])
         return True
 
+    FAST_TRAVEL_RATIO = 3.0  # quante volte la velocità del catalogo prima del consiglio
+    FAST_TRAVEL_MIN = 15000.0  # mm/min: sotto, nessun consiglio
+
+    def fast_travel(self):
+        """0.23.18 (rapporto 03E9: testa che perde la posizione negli spostamenti a vuoto a 43 600 mm/min, scheda a
+        $110 = 50 000 con un modello dato per 10 000). -> (velocità della scheda, velocità del catalogo) se la scheda
+        fa gli spostamenti a vuoto molto più veloci del modello scelto e gli spostamenti lenti sono spenti; altrimenti
+        None. Si guarda solo: niente cambia da solo."""
+        from .. import machines
+
+        p = self.profile
+        if not self.ctl.connected or self.ctl.port == SIM_PORT or p.slow_travel is True:
+            return None
+        rate = next((c[5] for c in machines.CATALOG if c[0] == p.model), None)
+        if not isinstance(rate, (int, float)) or rate <= 0:
+            return None  # modello fuori catalogo: non si sa che cosa aspettarsi
+        board = [self._board_num(n) for n in (110, 111)]
+        board = [v for v in board if v is not None and v == v and v > 0]
+        if not board:
+            return None
+        top = max(board)
+        if top < self.FAST_TRAVEL_MIN or top < self.FAST_TRAVEL_RATIO * float(rate):
+            return None
+        return top, float(rate)
+
+    def _check_fast_travel(self, _settings=None):
+        """Il consiglio, una volta per macchina e per valore della scheda, con un pulsante. -> True se mostrato."""
+        fast = self.fast_travel()
+        if fast is None:
+            return False
+        tag = f"{self.profile.path()}|{fast[0]:g}"
+        if self.qs.value("fast_travel_dismissed", "") == tag or self.banner.isVisible():
+            return False
+        self.show_banner(tr("La scheda fa gli spostamenti a vuoto fino a {0:g} mm/min; questo modello è dato per {1:g}. "
+                            "Se la testa perde la posizione (pezzi spostati o accavallati), accendi gli spostamenti a "
+                            "vuoto più lenti.", fast[0], fast[1]), "info",
+                         [(tr("Spostamenti a vuoto più lenti"), self._fast_travel_fix),
+                          (tr("Ignora"), lambda: (self.qs.setValue("fast_travel_dismissed", tag), self.banner.hide()))])
+        return True
+
+    def _fast_travel_fix(self):
+        self.banner.hide()
+        self.set_slow_travel(True)
+
     def fix_corner(self, corner):
         """Gli assi seguono l'angolo dove va la testa con l'homing (risposta all'avviso di _corner_check)."""
         from .dialogs_setup import corner_name
@@ -3828,9 +3908,15 @@ class MainWindow(QMainWindow):
 
     def _connect_menu(self, pos):
         m = QMenu(self)
-        m.addAction(self.acts["identify"])
-        m.addAction(self.acts["serial_speed"])
+        for k in self._connect_menu_keys():
+            m.addAction(self.acts[k])
         m.exec(self.btn_connect.mapToGlobal(pos))
+
+    @staticmethod
+    def _connect_menu_keys():
+        """Tasto destro su «Collega». 0.23.18 (rapporto C5A5, K40 nel Banco): anche «Collega una K40», che nel Banco
+        (senza barra dei menu) si trovava solo cercando il comando."""
+        return ("identify", "serial_speed", "k40_connect")
 
     # ================================================================ menu del tasto destro (0.18.6)
     def context_menu_keys(self, view_pt=None):
@@ -3852,9 +3938,10 @@ class MainWindow(QMainWindow):
             on_node, on_seg = nt.context_target(view_pt) if view_pt is not None else (bool(nt.sel), False)
             keys = []
             if on_node:
-                keys += ["node_break", "node_delete", "node_corner", "node_smooth", "node_fillet", "-"]
+                keys += ["node_break", "node_delete", "node_corner", "node_smooth", "node_symmetric", "node_nohandles",
+                         "node_fillet", "-"]
             elif on_seg:
-                keys += ["node_insert", "node_mid", "node_straight", "node_cut_seg", "-"]
+                keys += ["node_insert", "node_mid", "node_straight", "node_curve", "node_cut_seg", "-"]
             keys += ["node_join", "node_connect", "-"]
             if len(nt.sel) >= 2:  # 0.19.6: Allinea e Distribuisci sui nodi scelti
                 keys += ["align_left", "align_hcenter", "align_right", "align_top", "align_vcenter", "align_bottom",
@@ -3911,6 +3998,16 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(tr("Usa lo strumento Nodi (N) e fai clic destro su un nodo o su un tratto"), 5000)
             return False
         return nt.command(key)
+
+    def _node_run(self, cmd):
+        """0.23.18: un comando dei nodi per nome (tasto destro): agisce sul nodo o sul tratto del clic destro."""
+        nt = self.canvas.tools.get("nodes")
+        if nt is None or self.canvas.tool is not nt:
+            self.statusBar().showMessage(tr("Usa lo strumento Nodi (N) e fai clic destro su un nodo o su un tratto"), 5000)
+            return False
+        done = nt.run(cmd)
+        self.canvas.viewport().update()
+        return done
 
     def _node_join(self, mode):
         """Voci «Unisci nodi» / «Collega nodi»: passano allo strumento Nodi (servono due estremi selezionati)."""
@@ -4115,6 +4212,7 @@ class MainWindow(QMainWindow):
 
         head = self.canvas.head_pos()
         dlg = CookDialog(self.profile, (head.x(), head.y()) if head is not None else None, self, self.qs)
+        self._head_live(dlg)
         dlg.setModal(False)
         dlg.setAttribute(Qt.WA_DeleteOnClose)
         dlg.action.connect(lambda kind, job: self._test_job_action(kind, job, "free-laser-cook"))
@@ -4182,6 +4280,17 @@ class MainWindow(QMainWindow):
         return dlg
 
     # ================================================================ MakerHub (0.18.14)
+    def miei_siti_dialog(self, *_):
+        from .miei_siti_ui import MieiSitiDialog
+
+        dlg = MieiSitiDialog(self.qs, self)
+        if not os.environ.get("FLC_NO_DIALOGS"):
+            dlg.exec()  # con OK salva e rifà il sottomenu (MieiSitiDialog.accept)
+        return dlg
+
+    def miei_siti_apri(self, sito):
+        return self.miei_siti.apri(sito)
+
     def makerhub_open(self, *_):
         """Strumenti MakerHub (menu Strumenti e barra di sinistra; dalla 0.19.2 per tutti, non più fra le funzioni
         in prova): apre nel browser il loro sito, dove si sceglie lo strumento, e si mette in ascolto del pulsante
@@ -4380,6 +4489,7 @@ class MainWindow(QMainWindow):
 
         head = self.canvas.head_pos()
         dlg = ReliefDialog(self.profile, (head.x(), head.y()) if head is not None else None, self, self.qs)
+        self._head_live(dlg)
         dlg.setModal(False)
         dlg.setAttribute(Qt.WA_DeleteOnClose)
         dlg.action.connect(lambda kind, job: self._test_job_action(kind, job, "rilievo-3d"))
@@ -4839,15 +4949,24 @@ class MainWindow(QMainWindow):
         lp = self.laser
         mode = lp.start_from.currentData()
         head = self.canvas.head_pos()
-        opts = gcode.JobOptions(start_from=mode, anchor=lp.anchor.value,
+        opts = gcode.JobOptions(start_from=mode, anchor=lp.anchor.value, anchor_all=lp.anchor_all.isChecked(),
                                 current_pos=(head.x(), head.y()) if head is not None else (0.0, 0.0),
                                 work_origin=self.work_origin_on_bed(), laser_cmd="M4",
                                 no_g55=bool(getattr(self.profile, "no_g55", False)), g54_offset=self.ctl.wco,
-                                finish="origin" if lp.finish_origin.isChecked() else "stay",
+                                finish=self._finish_mode(),
                                 optimize=lp.optimize.isChecked(), inner_first=lp.optimize.isChecked(),
                                 only_ids={s.id for s in self.editor.selection} if lp.only_sel.isChecked() else None,
                                 name=self.editor.doc.name, rotary=self.rotary_settings())
         return opts
+
+    def _finish_mode(self):
+        """Che cosa fa la testa a fine lavoro: "park" (0.23.18) se è spuntato «va al parcheggio» e il profilo ha un
+        parcheggio; altrimenti come sempre: "origin" o "stay"."""
+        lp = self.laser
+        park = getattr(lp, "finish_park", None)
+        if park is not None and park.isChecked() and self.profile.park_point() is not None:
+            return "park"
+        return "origin" if lp.finish_origin.isChecked() else "stay"
 
     def _k40_attiva(self):
         """0.22.7: K40 collegata (funzione in prova). 0.23.3: il ritorno a fine lavoro vale di nuovo anche per la K40
@@ -4965,37 +5084,26 @@ class MainWindow(QMainWindow):
             if r != QMessageBox.Yes:
                 return None
             self._big_photo_ok = True  # fino alla prossima modifica del disegno
-        # 0.19.2: un lavoro lungo non blocca più la finestra: avanzamento e Annulla dopo un attimo (vedi ui/busy.py)
-        from . import busy as _busy
-
-        work = _busy.start(self, tr("Preparo il lavoro…"))
-        tick = work.tick if work is not None else None
-        no_memory = False
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            job = gcode.generate(self.editor.doc, self.profile, opts, tick=tick)
-            if opts.rotary:  # anteprima: il disegno com'è sul piano, non l'asse Y scalato del rotativo
-                from dataclasses import replace as _dc_replace
-
-                flat = gcode.generate(self.editor.doc, self.profile, _dc_replace(opts, rotary=None), tick=tick)
-                pv, pv_off = flat.preview, flat.out_to_bed  # spostamento della SUA anteprima (con Y invertito cambia)
+        # 0.23.18: se niente è cambiato dall'ultima preparazione (impronta di disegno, livelli, foto, macchina, opzioni,
+        # testo variabile: core/riuso) si riusa quel lavoro, in copia. Con qualunque dubbio si prepara da capo
+        mem = self._riuso
+        chiave = mem.calcola(self.editor.doc, self.profile, opts) if self.acts["job_reuse"].isChecked() else None
+        tenuto = mem.prendi(chiave)
+        if tenuto is not None:
+            job, pv, pv_off = tenuto
+            if riuso.in_prova():  # prove automatiche: il lavoro riusato deve essere identico a uno preparato adesso
+                self._riuso_confronta(job, pv, pv_off, opts)
+        else:
+            prepared = self._prepare_job(opts, dots)
+            if prepared is None:
+                return None
+            job, pv, pv_off = prepared
+            # si tiene solo se l'impronta è la stessa di prima della preparazione: mentre si prepara la finestra
+            # resta viva (avanzamento, Annulla) e un dato potrebbe essere cambiato sotto
+            if chiave is not None and mem.calcola(self.editor.doc, self.profile, opts) == chiave:
+                mem.tieni(chiave, job, pv, pv_off, job.gen_ms)
             else:
-                pv = job.preview if job.preview is not None else gcode_preview.parse(job.lines, profile=self.profile)
-                pv_off = job.out_to_bed
-        except _busy.Cancelled:
-            self.statusBar().showMessage(tr("Preparazione del lavoro annullata"), 6000)
-            return None  # il lavoro di prima (self.job) resta com'era
-        except MemoryError:
-            # 0.23.12 (rapporto di Marcello, 1306): una foto enorme finiva la memoria e il programma dava un errore
-            # che non diceva cosa fare. Il lavoro di prima resta com'era
-            no_memory = True
-        finally:
-            QApplication.restoreOverrideCursor()
-            if work is not None:
-                work.close()
-        if no_memory:
-            self._job_no_memory(dots)
-            return None
+                mem.tieni(None, job, pv, pv_off)
         self.job, self.job_preview, self.job_preview_off = job, pv, pv_off
         # 0.23.10: come parte il lavoro, per mostrare sempre il percorso vero con le zone vietate (zone_ui.reale)
         job.zone_assoluto, job.zone_rotativo = opts.start_from == "absolute", bool(opts.rotary)
@@ -5014,6 +5122,66 @@ class MainWindow(QMainWindow):
             if not busy:
                 self._update_anchor_marker(opts)
         return job
+
+    def _prepare_job(self, opts, dots=0.0):
+        """Prepara davvero il lavoro (gcode.generate) -> (lavoro, anteprima, scarto dell'anteprima), oppure None se
+        annullato o se la memoria non basta (già detto alla persona)."""
+        # 0.19.2: un lavoro lungo non blocca più la finestra: avanzamento e Annulla dopo un attimo (vedi ui/busy.py)
+        from . import busy as _busy
+
+        work = _busy.start(self, tr("Preparo il lavoro…"))
+        tick = work.tick if work is not None else None
+        no_memory = False
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            job, pv, pv_off = self._generate_job(opts, tick)
+        except _busy.Cancelled:
+            self.statusBar().showMessage(tr("Preparazione del lavoro annullata"), 6000)
+            return None  # il lavoro di prima (self.job) resta com'era
+        except MemoryError:
+            # 0.23.12 (rapporto di Marcello, 1306): una foto enorme finiva la memoria e il programma dava un errore
+            # che non diceva cosa fare. Il lavoro di prima resta com'era
+            no_memory = True
+        finally:
+            QApplication.restoreOverrideCursor()
+            if work is not None:
+                work.close()
+        if no_memory:
+            self._riuso.butta()  # 0.23.18: anche il lavoro tenuto da parte lascia la memoria
+            self._job_no_memory(dots)
+            return None
+        return job, pv, pv_off
+
+    def _generate_job(self, opts, tick=None):
+        """gcode.generate con la sua anteprima -> (lavoro, anteprima, scarto dell'anteprima). Senza finestre."""
+        job = gcode.generate(self.editor.doc, self.profile, opts, tick=tick)
+        if opts.rotary:  # anteprima: il disegno com'è sul piano, non l'asse Y scalato del rotativo
+            from dataclasses import replace as _dc_replace
+
+            flat = gcode.generate(self.editor.doc, self.profile, _dc_replace(opts, rotary=None), tick=tick)
+            pv, pv_off = flat.preview, flat.out_to_bed  # spostamento della SUA anteprima (con Y invertito cambia)
+        else:
+            pv = job.preview if job.preview is not None else gcode_preview.parse(job.lines, profile=self.profile)
+            pv_off = job.out_to_bed
+        return job, pv, pv_off
+
+    def _riuso_confronta(self, job, pv, pv_off, opts):
+        """Solo nelle prove automatiche (FLC_PROVA_RIUSO=1): il lavoro riusato contro uno preparato adesso da zero.
+        Una differenza qualsiasi (righe, avvisi, ingombri, tempi, anteprima) fa fallire la prova."""
+        riuso.conta_confronto()
+        fresco, pv_f, off_f = self._generate_job(opts)
+        diff = riuso.differenze(job, fresco)
+        if not diff and pv is not job.preview:
+            diff = riuso.differenze(pv, pv_f)
+        if not diff and tuple(pv_off) != tuple(off_f):
+            diff = [f"scarto dell'anteprima: {tuple(pv_off)} / {tuple(off_f)}"]
+        if diff:
+            riuso.segnala_diverso("build_job", diff)
+
+    def _set_job_reuse(self, on):
+        self.qs.setValue("job_reuse", "true" if on else "false")
+        if not on:
+            self._riuso.butta()
 
     def anchor_point(self, opts=None):
         """Dove finisce sul piano il punto scelto con i 9 pallini: sul disegno (assolute), sulla testa o sull'origine."""
@@ -5104,7 +5272,13 @@ class MainWindow(QMainWindow):
             lim = self._soft_limit_problem(job)
             if lim and not out and not any("esce dall'area" in w for w in job.warnings):
                 block.append(lim)
-        if job is not None and self.laser.start_from.currentData() == "absolute" and not self.ctl.homed and self.profile.homing:
+        lost = self._lost_after_reboot()
+        if lost and self._lost_blocks():
+            block.append(lost)  # 0.23.18: dopo un riavvio da sola la posizione non è garantita
+        elif lost:
+            warn.append(tr("La scheda si è riavviata da sola dopo l'homing: il lavoro parte dalla testa o dall'origine "
+                           "scelta, controlla con il Contorno dove si trova."))
+        elif job is not None and self.laser.start_from.currentData() == "absolute" and not self.ctl.homed and self.profile.homing:
             warn.append(tr("Non hai fatto l'homing in questa sessione: la posizione sul piano potrebbe non corrispondere."))
         if not self.profile.laser_mode:
             warn.append(tr("La modalità laser della scheda è disattivata ($32=0): attivala nella scheda Macchina."))
@@ -5113,6 +5287,38 @@ class MainWindow(QMainWindow):
             block += rb
             warn += rw
         return block, warn
+
+    def _lost_after_reboot(self):
+        """0.23.18 (riavvii da soli del Falcon A1 di Roberto C., rapporto 7DE2): la scheda si è riavviata senza che lo
+        chiedessimo dopo l'homing di questo collegamento, su una macchina con l'homing. Ritorna il messaggio, o ""."""
+        if not (self.ctl.connected and getattr(self.ctl, "lost_after_reboot", False) and self.profile.homing):
+            return ""
+        return tr("La scheda si è riavviata da sola dopo l'homing: la posizione della testa non è più sicura. Fai "
+                  "l'homing, poi riprova.")
+
+    def _lost_blocks(self):
+        """0.23.18: il riavvio blocca solo con la partenza dalle coordinate della macchina (lì conta lo zero). Dalla testa
+        o dall'origine scelta conta dov'è la testa: solo un avviso."""
+        return self.laser.start_from.currentData() == "absolute"
+
+    def _ask_home_after_reboot(self, title, text):
+        """0.23.18: il messaggio del blocco con il pulsante «Homing» (lo stesso del menu Laser)."""
+        self._home_block_text = text  # per le prove e per il rapporto
+        self.statusBar().showMessage(text.lstrip("• "), 10000)
+        if os.environ.get("FLC_NO_DIALOGS"):
+            return False
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle(title)
+        box.setText(text)
+        home = box.addButton(tr("Homing"), QMessageBox.AcceptRole)
+        box.addButton(tr("Annulla"), QMessageBox.RejectRole)
+        box.setDefaultButton(home)
+        box.exec()
+        if box.clickedButton() is home:
+            self.home_user()
+            return True
+        return False
 
     def _soft_limit_problem(self, job):
         """Con i limiti software attivi ($20=1) la scheda accetta solo la corsa $130×$131 letta da lei:
@@ -5178,6 +5384,10 @@ class MainWindow(QMainWindow):
             return
         block, warn = self.preflight(job)
         if block:
+            lost = self._lost_after_reboot()
+            if lost and lost in block:
+                self._ask_home_after_reboot(tr("Non posso avviare il lavoro"), "\n".join("• " + b for b in block))
+                return
             QMessageBox.warning(self, tr("Non posso avviare il lavoro"), "\n".join("• " + b for b in block))
             return
         b = job.bounds
@@ -5946,9 +6156,23 @@ class MainWindow(QMainWindow):
         if dlg is not None and dlg.isActiveWindow():
             dlg.jog(dx, dy)  # il passo scelto nella finestra Stampa e taglia
             return True
-        s = self.move.step()
         self.move.kb_jog_t = time.monotonic()  # 0.21.2: la tastiera ha la precedenza sul joystick fisico
-        self.ctl.jog(dx * s, dy * s, self.move.feed.value())
+        self._jog_passo(dx, dy)
+        return True
+
+    def _jog_passo(self, dx, dy):
+        """0.23.18: un passo (passo e velocità della scheda Movimento) dalle frecce della tastiera. Dopo l'homing non
+        porta la testa oltre i bordi del piano (registro di Roberto C., Falcon A1: freccia oltre lo 0, finecorsa,
+        riavvio). Lo stesso aiuto delle frecce sullo schermo e del telefono."""
+        from .jogpad import clamp_step, step_note
+
+        s, feed = self.move.step(), self.move.feed.value()
+        ddx, ddy, why = clamp_step(self.ctl, self.profile, self.canvas.head_pos(), dx * s, dy * s, feed)
+        if why:
+            self.statusBar().showMessage(step_note(why, dx, dy, self.ctl, self.profile), 5000)
+        if why == "bordo":
+            return False
+        self.ctl.jog(ddx, ddy, feed)
         return True
 
     def kb_jog_z(self, sign):
@@ -5997,9 +6221,19 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(tr("Passo del jog: {0:g} mm", st), 3000)
         return ok
 
+    def _frame_kind(self):
+        """Il Contorno come lo fa il pulsante del pannello Laser: "box_laser" (con il puntino) o "box"."""
+        a = getattr(getattr(self, "laser", None), "a_frame_laser", None)
+        return "box_laser" if a is not None and a.isChecked() else "box"
+
     def frame_job(self, kind="box", job=None, laser_off=False):
         """laser_off=True (0.21.2, dal joystick fisico): il Contorno sempre a laser spento."""
         if not self.ctl.connected or self.ctl.job_active:
+            return
+        lost = self._lost_after_reboot()
+        if lost and self._lost_blocks():
+            # 0.23.18: come l'Avvio. Il Contorno della 0.23.17 partiva: con la posizione persa girava nel posto sbagliato
+            self._ask_home_after_reboot(tr("Contorno"), lost)
             return
         if getattr(self.profile, "power_knob", False) and kind.endswith("_laser") and not laser_off:
             laser_off = True  # 0.22.6 (K40): la potenza è sulla manopola, un filo di laser non si può chiedere
@@ -6290,8 +6524,9 @@ class MainWindow(QMainWindow):
         for i, cs in sorted(self.editor.doc.layers.items()):
             if not 0 <= i < USER_LAYER_MAX:
                 continue
-            d = {k: v for k, v in cs.to_dict().items() if k != "index"}
-            if d != {k: v for k, v in default_layer(i).to_dict().items() if k != "index"}:
+            # 0.23.18: il materiale applicato vale per questo progetto, non per i progetti nuovi
+            d = {k: v for k, v in cs.to_dict().items() if k not in ("index", "material")}
+            if d != {k: v for k, v in default_layer(i).to_dict().items() if k not in ("index", "material")}:
                 out[i] = d
         return out
 
@@ -6335,6 +6570,22 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(text.split("\n")[0], 8000)
         if not os.environ.get("FLC_NO_DIALOGS"):
             QMessageBox.information(self, title, text)
+
+    def _materials_export(self, *_):
+        from .dialogs_materials import export_library
+
+        msg = export_library(self)
+        if msg:
+            self.statusBar().showMessage(msg, 8000)
+        return msg
+
+    def _materials_import(self, *_):
+        from .dialogs_materials import import_library
+
+        msg = import_library(self)
+        if msg:
+            self.statusBar().showMessage(msg, 12000)
+        return msg
 
     def material_library(self, *_):
         cs = self.layers._current_cs()
@@ -6427,6 +6678,7 @@ class MainWindow(QMainWindow):
         dlg = MaterialTestDialog(self.profile, (head.x(), head.y()) if head is not None else None,
                                  seed if isinstance(seed, materials.Material) else None, self,
                                  selection=lambda: (list(self.editor.selection), self.editor.doc))
+        self._head_live(dlg)
         dlg.setModal(False)
         dlg.setAttribute(Qt.WA_DeleteOnClose)
 
@@ -6435,6 +6687,17 @@ class MainWindow(QMainWindow):
         self._mt_dlg = dlg
         dlg.show()
         return dlg
+
+    def _head_bed_now(self):
+        """Dove si trova ora la testa sul piano (mm), o None se non si sa (macchina non collegata)."""
+        head = self.canvas.head_pos()
+        return (head.x(), head.y()) if head is not None else None
+
+    def _head_live(self, dlg):
+        """0.23.18 (rapporto 7DE2): il pulsante «dove si trova ora la testa» della finestra segue la macchina."""
+        from .head_here import HeadHere
+
+        return HeadHere(dlg, self._head_bed_now)
 
     def _test_job_action(self, kind, job, name):
         """Anteprima / contorno / salva / avvia di un lavoro di prova (test materiale, prova della scansione)."""
@@ -6463,6 +6726,7 @@ class MainWindow(QMainWindow):
 
         head = self.canvas.head_pos()
         dlg = ScanOffsetDialog(self.profile, (head.x(), head.y()) if head is not None else None, self)
+        self._head_live(dlg)
         dlg.setModal(False)
         dlg.setAttribute(Qt.WA_DeleteOnClose)
         dlg.action.connect(lambda kind, job: self._test_job_action(kind, job, "prova-scansione"))
@@ -7058,17 +7322,22 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ 0.22.2: il Banco non si è aperto
     def banco_fallback_banner(self, reason):
-        """La fascia quando l'avvio è in Classica perché il Banco non si è aperto. reason: "una" (per questa volta) o
-        "due" (due volte di seguito: la scelta salvata è diventata Classica)."""
-        if reason == "due":
-            text = tr("FreeLaserCut non è riuscito ad aprirsi due volte di seguito con l'interfaccia Banco: da ora "
-                      "usa la Classica. Mandaci un rapporto, così capiamo perché.")
+        """La fascia quando la rete del Banco è intervenuta (0.23.18, K2). reason: "gradino2" (Banco aperto senza la
+        disposizione salvata), "gradino3" (anche senza l'Officina sul secondo monitor), "scala" (non si è aperto nemmeno
+        così: da ora la Classica)."""
+        if reason == "gradino2":
+            text = tr("L'ultima volta l'interfaccia Banco non si è aperta: questa volta l'ho aperta senza la disposizione "
+                      "salvata della finestra (quella di prima è messa da parte). Mandaci un rapporto, così capiamo perché.")
+        elif reason == "gradino3":
+            text = tr("L'interfaccia Banco non si apriva: questa volta l'ho aperta senza la disposizione salvata e con "
+                      "l'Officina sul secondo monitor spenta (la riaccendi da Impostazioni). Mandaci un rapporto, così "
+                      "capiamo perché.")
         else:
-            text = tr("L'ultima volta FreeLaserCut non è riuscito ad aprirsi con l'interfaccia Banco: per questa "
-                      "volta usa la Classica. Mandaci un rapporto, così capiamo perché.")
-        buttons = [(tr("Manda un rapporto"), self.acts["send_report"].trigger), (tr("Riprova il Banco"), self.retry_banco)]
-        if reason != "due":
-            buttons.append((tr("Resta in Classica"), self.keep_classic))
+            text = tr("FreeLaserCut non è riuscito ad aprirsi con l'interfaccia Banco, nemmeno senza la disposizione "
+                      "salvata: da ora usa la Classica. Mandaci un rapporto, così capiamo perché.")
+        buttons = [(tr("Manda un rapporto"), self.acts["send_report"].trigger)]
+        if reason == "scala":
+            buttons.append((tr("Riprova il Banco"), self.retry_banco))
         self.banco_fallback = reason
         self.show_banner(text, "warn", buttons)
 
@@ -7144,6 +7413,8 @@ class MainWindow(QMainWindow):
         if getattr(self, "phone", None) is not None:
             self.phone.stop()
         self._makerhub_stop()
+        if getattr(self, "miei_siti", None) is not None:
+            self.miei_siti.ferma()  # 0.23.18: la cartella dei download non si guarda più
         self.laser.glow_stop()  # 0.18.7: uscendo la Lucciola si spegne
         self.move.pjoy.disable()  # 0.21.2
         if getattr(self, "banco", None) is None:
@@ -7388,6 +7659,7 @@ def main(app=None, splash=None):
         except Exception:  # noqa: BLE001 — la finestra si apre comunque
             _diag.ignored("attesa della schermata d'avvio")
     startup_guard.note_start(win)  # 0.23.17 (K1): con che cosa si apre davvero la finestra, subito prima di mostrarla
+    startup_guard.stage("mostra")  # 0.23.18 (K2): la fase in cui si chiude il Banco sui PC dei rapporti 9A10 e F057
     win.show()
     startup_guard.done()  # 0.18.16: la finestra c'è, l'avvio è finito (il segno dell'avvio in corso si toglie)
     QTimer.singleShot(_banco.GUARD_OK_MS, _banco.guard_ok)  # 0.22.2: il Banco è aperto e regge: via il suo segno

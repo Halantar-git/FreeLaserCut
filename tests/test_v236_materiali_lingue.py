@@ -69,13 +69,15 @@ d.search.setText("specchio")
 g = d.tree.topLevelItem(0)
 d.tree.setCurrentItem(g.child(0))
 m = d._current()
-check("B titolo tradotto «Mirror — Engraving»", d.title.text() == "Mirror — Engraving", d.title.text())
+# 0.23.18 (Michele D.): il titolo dice anche la modalità, che ora distingue le voci
+check("B titolo tradotto «Mirror — Engraving · Fill»", d.title.text() == f"Mirror — Engraving · {i18n.tr('Riempimento')}"
+      and i18n.tr("Riempimento") == "Fill", d.title.text())
 check("B nota tradotta nella casella e nel suggerimento", d.e_note.text() == "On the painted back"
       and g.child(0).toolTip(0) == "On the painted back", d.e_note.text())
 check("B operazione mostrata «Engraving», dato «incisione»",
       d.e_op.currentText() == "Engraving" and d.e_op.currentData() == "incisione")
 check("B la voce resta italiana dentro (nome, chiave)",
-      m.name == "Specchio" and m.key() == ("specchio", "incisione", 0))
+      m.name == "Specchio" and m.key() == ("specchio", "incisione", 0, m.mode))  # 0.23.18: con la modalità
 
 # ====================================================================== C. modificare e salvare
 print("--- C. modificare e salvare")
@@ -84,7 +86,7 @@ d._save()
 user = mats.load_user()
 check("C salvata con il nome originale: niente doppione nella libreria",
       len(user) == 1 and user[0].name == "Specchio" and user[0].note == "Sul retro verniciato", [u.name for u in user])
-lib = [x for x in mats.library() if x.key() == ("specchio", "incisione", 0)]
+lib = [x for x in mats.library() if x.key() == ("specchio", "incisione", 0, m.mode)]
 check("C nella libreria una sola voce «Specchio» (quella tua, 55 %)",
       len(lib) == 1 and lib[0].power == 55)
 raw = json.load(open(mats.user_path(), encoding="utf-8"))

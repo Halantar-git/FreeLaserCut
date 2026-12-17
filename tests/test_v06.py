@@ -23,7 +23,7 @@ def check(name, cond, info=""):
 
 
 # ------------------------------------------------------------ meccanismo
-check("lingue disponibili", list(i18n.LANGUAGES) == ["en", "it", "es", "fr", "pt", "de"])  # 0.23.5: tedesco
+check("lingue disponibili", list(i18n.LANGUAGES) == ["en", "it", "es", "fr", "pt", "de", "pl"])  # 0.23.5: tedesco; 0.23.18: polacco
 i18n.set_language("it")
 check("italiano = testo originale", i18n.tr("Apri…") == "Apri…" and i18n.tr("Porta {0}", "COM3") == "Porta COM3")
 i18n.set_language("en")

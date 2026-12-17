@@ -30,7 +30,9 @@ class Material:
     machine: str = "Longer B1 40W"
 
     def key(self):
-        return (self.name.lower(), self.operation, round(self.thickness, 2))
+        # 0.23.18 (Michele D., gruppo di Stefano Modena): anche la modalità. Prima «Incisione 3 mm» in riempimento
+        # salvata sopra «Incisione 3 mm» a linea la sostituiva: sullo stesso materiale e spessore servono tutte e due
+        return (self.name.lower(), self.operation, round(self.thickness, 2), self.mode)
 
     def label(self):
         from ..i18n import tr
@@ -38,6 +40,12 @@ class Material:
         t = f" {self.thickness:g} mm" if self.thickness else ""
         op = {_E: tr("Incisione"), _C: tr("Taglio")}.get(self.operation, self.operation.capitalize())
         return f"{op}{t}"
+
+    def mode_label(self):
+        """0.23.18: la modalità scritta, per distinguere due voci con la stessa operazione e lo stesso spessore."""
+        from ..i18n import tr
+
+        return {"fill": tr("Riempimento"), "line": tr("Linea"), "image": tr("Immagine")}.get(self.mode, self.mode)
 
     def shown_name(self):
         return shown(self.name)
@@ -318,5 +326,219 @@ def apply_to_layer(m: Material, cs):
     if cs.mode in ("fill", "offset_fill"):
         cs.interval = m.interval
     cs.burn_curve = ""  # un altro materiale: la curva imparata del precedente non vale più
+    # 0.23.18: il livello ricorda quale materiale gli è stato applicato (costi, valori per macchina)
+    cs.material = {"nome": m.name, "operazione": m.operation, "spessore": round(float(m.thickness or 0.0), 2)}
     if not cs.name:
         cs.name = f"{shown(m.name)} · {m.label()}"
+
+
+# ===================================================================== 0.23.18: esporta e importa la libreria
+# Richiesta di un utente: ritrovare le proprie voci dopo una formattazione del PC. Progetto approvato da Ale il
+# 15/12/2026 (freeburn/coda-0.23.18-materiali-esporta.md). Il formato di materials.json NON cambia: questo è un file di
+# scambio a parte, con tipo e versione, che contiene solo le voci dell'utente (mai le tabelle dei produttori) e, se
+# chiesto, i materiali imparati (curve). Niente va alla macchina; nessun nome di file finisce nei rapporti.
+LIB_EXT = ".flcmateriali"
+LIB_TYPE = "freelasercut-materiali"
+LIB_VERSION = 1
+MAX_LIB_FILE = 4 * 1024 * 1024  # byte: una libreria vera sta in poche decine di kB
+MAX_USER = 2000  # voci dell'utente al massimo
+MAX_NAME = 80
+MAX_NOTE = 400
+# gli stessi limiti dei campi della finestra «Libreria materiali» (dialogs_materials.py)
+LIMITS = {"thickness": (0.0, 100.0), "power": (0.0, 100.0), "speed": (1.0, 36000.0), "passes": (1, 100),
+          "interval": (0.01, 2.0), "defocus": (0.0, 30.0)}
+OPERATIONS = (_E, _C)
+MODES = ("fill", "line", "image")
+_TEXT = ("name", "operation", "mode", "note", "source", "machine")
+
+
+def _campo(k):
+    """Il nome di un campo come lo si legge nella finestra (non il nome interno)."""
+    from ..i18n import tr
+
+    return {"thickness": tr("Spessore"), "power": tr("Potenza"), "speed": tr("Velocità"), "passes": tr("Passate"),
+            "interval": tr("Interlinea"), "defocus": tr("Sfocatura"), "operation": tr("Operazione"),
+            "mode": tr("Modalità"), "note": tr("Note"), "source": tr("Fonte"), "machine": tr("Macchina")}.get(k, k)
+
+
+def check_entry(d):
+    """Una voce letta da un file -> (Material, "") se valida, (None, motivo) se no. Si prendono solo i campi
+    conosciuti (un file di un'altra versione di FLC si legge lo stesso); numeri finiti e dentro i limiti della
+    finestra; nome obbligatorio. Niente viene corretto in silenzio: una voce fuori dai limiti si scarta."""
+    import math
+
+    from ..i18n import tr
+
+    if not isinstance(d, dict):
+        return None, tr("non è una voce")
+    name = d.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return None, tr("manca il nome")
+    if len(name.strip()) > MAX_NAME:
+        return None, tr("nome troppo lungo")
+    vals = {"name": name.strip()}
+    if "operation" not in d:
+        return None, tr("manca l'operazione")
+    for k in ("operation", "mode", "note", "source", "machine"):
+        v = d.get(k, Material.__dataclass_fields__[k].default)
+        if not isinstance(v, str):
+            return None, tr("campo «{0}» non è un testo", _campo(k))
+        vals[k] = v.strip()
+    if vals["operation"] not in OPERATIONS:
+        return None, tr("operazione sconosciuta")
+    if vals["mode"] not in MODES:
+        return None, tr("modalità sconosciuta")
+    if len(vals["note"]) > MAX_NOTE:
+        return None, tr("nota troppo lunga")
+    vals["source"] = vals["source"][:MAX_NAME] or "Personale"
+    vals["machine"] = vals["machine"][:MAX_NAME]
+    for k, (lo, hi) in LIMITS.items():
+        v = d.get(k, Material.__dataclass_fields__[k].default)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return None, tr("campo «{0}» non è un numero", _campo(k))
+        v = float(v)
+        if not math.isfinite(v) or v < lo or v > hi:
+            return None, tr("campo «{0}» fuori dai limiti ({1:g}–{2:g})", _campo(k), lo, hi)
+        if k == "passes":
+            if v != int(v):
+                return None, tr("campo «{0}» non è un numero intero", _campo(k))
+            v = int(v)
+        vals[k] = v
+    return Material(**vals), ""
+
+
+def export_library_text(items, curves=None):
+    """Le voci dell'utente (ed eventualmente le curve dei materiali imparati) in un file JSON leggibile a mano."""
+    from .. import __version__
+
+    data = {"type": LIB_TYPE, "version": LIB_VERSION, "program": f"FreeLaserCut {__version__}",
+            "materials": [asdict(m) for m in items[:MAX_USER]]}
+    if curves:
+        data["curves"] = [c.to_dict() for c in curves]
+    return json.dumps(data, ensure_ascii=False, indent=1) + "\n"
+
+
+def read_library(raw, existing):
+    """Contenuto di un file di libreria (byte o testo) e voci già presenti ->
+    {"error": testo o None, "entries": [Material valide, senza doppioni nel file], "discarded": [(nome, motivo)],
+     "duplicates": [chiavi già presenti], "curves": [curve valide], "over": quante oltre MAX_USER}.
+    Non salva niente. Un file rovinato, troncato, di un altro tipo o troppo grande dà solo l'errore: la libreria
+    resta com'è."""
+    from ..i18n import tr
+
+    out = {"error": None, "entries": [], "discarded": [], "duplicates": [], "curves": [], "over": 0}
+    bad = tr("Il file è rovinato o non è una libreria di materiali di FreeLaserCut.")
+    if isinstance(raw, (bytes, bytearray)):
+        if len(raw) > MAX_LIB_FILE:
+            out["error"] = tr("Il file è troppo grande per essere una libreria di materiali (al massimo {0} MB).",
+                              MAX_LIB_FILE // (1024 * 1024))
+            return out
+        try:
+            raw = bytes(raw).decode("utf-8-sig")
+        except UnicodeDecodeError:
+            out["error"] = bad
+            return out
+    text = str(raw or "")
+    if len(text.encode("utf-8")) > MAX_LIB_FILE:
+        out["error"] = tr("Il file è troppo grande per essere una libreria di materiali (al massimo {0} MB).",
+                          MAX_LIB_FILE // (1024 * 1024))
+        return out
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        out["error"] = bad
+        return out
+    if not isinstance(data, dict) or data.get("type") != LIB_TYPE or not isinstance(data.get("materials"), list):
+        out["error"] = bad
+        return out
+    v = data.get("version")
+    if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+        out["error"] = bad
+        return out
+    if v > LIB_VERSION:
+        out["error"] = tr("La libreria è stata fatta con una versione più nuova di FreeLaserCut: aggiorna il programma "
+                          "e riprova.")
+        return out
+    mine = {m.key() for m in existing}
+    seen = set()
+    for d in data["materials"]:
+        m, why = check_entry(d)
+        if m is None:
+            label = d.get("name") if isinstance(d, dict) and isinstance(d.get("name"), str) else "?"
+            out["discarded"].append((str(label)[:MAX_NAME] or "?", why))
+            continue
+        if m.key() in seen:
+            out["discarded"].append((m.name, tr("doppione nel file")))
+            continue
+        seen.add(m.key())
+        out["entries"].append(m)
+        if m.key() in mine:
+            out["duplicates"].append(m.key())
+    if len(out["entries"]) > MAX_USER:
+        out["over"] = len(out["entries"]) - MAX_USER
+        out["entries"] = out["entries"][:MAX_USER]
+        out["duplicates"] = [k for k in out["duplicates"] if k in {m.key() for m in out["entries"]}]
+    curves = data.get("curves", [])
+    if isinstance(curves, list) and curves:
+        from . import burn_curve
+
+        for c in curves:
+            try:
+                bc = burn_curve.BurnCurve.from_dict(c)
+            except (TypeError, ValueError, KeyError, IndexError, AttributeError):
+                continue
+            if bc.ok:
+                out["curves"].append(bc)
+    return out
+
+
+def merge_library(existing, incoming, mode="add", keep="mine"):
+    """La libreria che risulta: mode "add" (alle voci di prima si aggiungono quelle del file; per i doppioni
+    keep="mine" tiene le proprie, "theirs" quelle del file) oppure "replace" (solo quelle del file). Mai oltre MAX_USER:
+    nel dubbio restano le voci di prima. L'ordine: prima le voci nuove del file, poi le altre."""
+    if mode == "replace":
+        return list(incoming[:MAX_USER])
+    inc = {m.key(): m for m in incoming}
+    if keep == "theirs":
+        rest = [m for m in existing if m.key() not in inc]
+        out = list(incoming) + rest
+    else:
+        have = {m.key() for m in existing}
+        out = [m for m in incoming if m.key() not in have] + list(existing)
+    if len(out) > MAX_USER:
+        out = out[len(out) - MAX_USER:] if keep != "theirs" else out[:MAX_USER]
+    return out
+
+
+def backup_user():
+    """Copia della libreria attuale prima di un'importazione -> percorso della copia, o "" se non c'è niente da
+    copiare. Nella stessa cartella, con data e ora nel nome: non sovrascrive mai una copia di prima."""
+    import shutil
+    import time
+
+    src = user_path()
+    if not os.path.exists(src):
+        return ""
+    base = os.path.join(os.path.dirname(src), "materials.prima-" + time.strftime("%Y%m%d-%H%M%S"))
+    dest, n = base + ".json", 2
+    while os.path.exists(dest):
+        dest, n = f"{base}-{n}.json", n + 1
+    shutil.copy2(src, dest)
+    return dest
+
+
+def restore_backup(path):
+    """Rimette la libreria dalla copia fatta prima dell'importazione (o vuota se prima non c'era). -> True se riuscito."""
+    from .. import safe_write
+
+    try:
+        if not path:
+            safe_write.write_text(user_path(), "[]")
+            return True
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+        json.loads(text)
+        safe_write.write_text(user_path(), text)
+        return True
+    except (OSError, ValueError):
+        return False

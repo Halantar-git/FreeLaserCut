@@ -136,6 +136,10 @@ CATALOG = (
     ("Genmitsu L8 20W", "SainSmart", 400, 400, "20 W", 40000),
     ("Genmitsu L8 40W", "SainSmart", 390, 390, "40 W", 40000),
     ("Genmitsu LE5040", "SainSmart", 500, 400, "5,5 W", 10000),
+    # 0.23.18: chiesto da un utente (LASER-20261216-2248-EC21). Pagina ufficiale SainSmart (SOURCES, letta il 17/12/2026):
+    # area 200 × 150 mm, moduli da 2,5 / 5 / 10 W, Wi-Fi e USB seriale. Velocità: la pagina dice 5000 mm/min nel testo e
+    # 7000 nella tabella: si tiene la più bassa. La pagina dei documenti SainSmart propone il pacchetto GRBL.
+    ("Genmitsu Kortek 2,5W / 5W / 10W", "SainSmart", 200, 150, "2,5–10 W", 5000),
     ("Longer Ray5 5W", "Longer", 400, 400, "5,5 W", 10000),
     # scheda di controllo, non una macchina: l'area vera si legge dalla scheda ($130/$131) collegandola
     ("Scheda Makerbase MKS DLC32", "Makerbase", 400, 400, "", 10000),
@@ -365,6 +369,12 @@ CATALOG = (
     # Il manuale non dice quale lato è X: come per gli altri si usa il più piccolo per tutti e due (AREA_NOTE); collegata,
     # l'area la dice la scheda. Punto del laser non dichiarato. La M3 Pro (36 000 mm/min) è un'altra macchina.
     ("BlazeX M3", "BlazeX", 150, 150, "3–10 W", 20000),
+    # 0.23.18, richiesta del 14/12/2026 (LASER-20261214-1507-6AB0, «LUNYEE LEE LE-4040, 10 W», senza area). Pagina
+    # ufficiale del produttore (SOURCES, letta il 17/12/2026), tabella delle caratteristiche: «LUNYEE 4040 Laser
+    # Engraver», area 400 × 400 mm, moduli da 5,5 e 10 W, punto 0,07 × 0,07 mm (la descrizione dice 0,06: si tiene la
+    # tabella), 10 000 mm/min, scheda a 32 bit con «GRBL 1.1f», finecorsa. La «4040 Pro» (CoreXY, 30 000 mm/min) è
+    # un'altra macchina e non c'è. Solo elenco: della scheda vera non si sa ancora che cosa scrive.
+    ("LUNYEE 4040 (5,5W / 10W)", "LUNYEE", 400, 400, "5,5–10 W", 10000),
 )
 # area dichiarata dal produttore, quando è stata ridotta per prudenza (vedi sopra)
 # 0.23.15: modelli messi nel catalogo dalla sola pagina del produttore, senza aver mai visto che cosa scrive la loro
@@ -378,7 +388,9 @@ SOLO_ELENCO = frozenset({"AlgoLaser DIY KIT MK3 15W", "Artilume U1", "Acmer K1 (
                          "Laservii M1s 12W", "Laservii M1s 24W",
                          # 0.23.17
                          "Elegoo Phecda 10W", "Elegoo Phecda 20W", "AlgoLaser DIY KIT 5W", "AlgoLaser DIY KIT 10W",
-                         "BlazeX M3", "iKier K1 Pro Max 48W", "Atomstack A12 Pro 12W"})
+                         "BlazeX M3", "iKier K1 Pro Max 48W", "Atomstack A12 Pro 12W",
+                         # 0.23.18
+                         "LUNYEE 4040 (5,5W / 10W)"})
 
 AREA_NOTE = {
     "Mecpow X3 5W": (410, 400), "Mecpow X3 Pro 10W": (410, 400), "Mecpow X4 22W / X4 Pro 22W": (410, 400),
@@ -408,6 +420,7 @@ SOURCES = {
     "AlgoLaser DIY KIT 5W": "https://algolaser.com/pages/comparison-of-diykit-10w-and-diykit-5w-parameters",
     "AlgoLaser DIY KIT 10W": "https://algolaser.com/pages/comparison-of-diykit-10w-and-diykit-5w-parameters",
     "BlazeX M3": "https://blazexlaser.com/products/blazex-m3-laser-engraving-machine",
+    "LUNYEE 4040 (5,5W / 10W)": "https://www.lunyeecnc.com/products/lunyee-4040-laser-engraving-machine",  # 0.23.18
     # 0.23.15
     "Artilume T1-P 7W": "https://artilumelab.com/products/t1-foldable-laser-engraver-with-app-control-riser-protective-casing-portable-engraving-machine-for-beginners",
     "Enjoywood CEL-E10 Pro 10W": "https://enjoywoodtool.com/products/10w-laser-engraving-machine",
@@ -463,6 +476,7 @@ SOURCES = {
     "Genmitsu L8 20W": "https://www.sainsmart.com/products/l8-laser-engraver",
     "Genmitsu L8 40W": "https://www.sainsmart.com/products/l8-laser-engraver",
     "Genmitsu LE5040": "https://www.sainsmart.com/products/genmitsu-le5040-cnc-laser-engraver-machine",
+    "Genmitsu Kortek 2,5W / 5W / 10W": "https://sainsmart.com/products/kortek-laser",  # 0.23.18
     "Longer Ray5 5W": "https://longer3d.com/products/longer-ray5-laser-engraver",
     "Longer Ray5 10W": "https://www.longer3d.com/products/longer-ray5-10w-laser-engraver",
     "Longer Ray5 20W": "https://www.longer.net/products/longer-ray5-laser-engraver-5w-10w-20w",
@@ -647,6 +661,7 @@ SPOTS = {"Mecpow X3 5W": (0.05, 0.07), "Mecpow X3 Pro 10W": (0.06, 0.08), "Mecpo
          "Mecpow X4 Pro 40W": (0.10, 0.15), "Mecpow X5 Pro 33W": (0.08, 0.10), "Mecpow X5 22W": (0.08, 0.10), "iKier X5 Pro 5W": (0.06, 0.06),
          "ATEZR P20 Plus 20W": (0.08, 0.06), "iKier K1 Pro Max 48W": (0.10, 0.15),
          "Atomstack A12 Pro 12W": (0.06, 0.06),
+         "LUNYEE 4040 (5,5W / 10W)": (0.07, 0.07),  # 0.23.18: tabella della pagina ufficiale
          "Longer Ray5 Mini": (0.04, 0.04),
          "Mecpow X3S 7W": (0.05, 0.07), "Mecpow X3S 12W": (0.06, 0.08),
          "Creality CR-Laser Falcon 5W": (0.06, 0.06),

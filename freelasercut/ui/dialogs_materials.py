@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import material_test as mtest, materials as mats
+from ..core.materials import shown
 from ..theme import C
 from . import style
 from .widgets import section
@@ -149,7 +150,7 @@ class MaterialLibraryDialog(QDialog):
         b2 = QHBoxLayout()
         self.b_save = QPushButton(style.icon("save"), tr("Salva come voce mia"))
         self.b_save.setToolTip(tr("Salva i valori a destra nella tua libreria (sostituisce la voce con lo stesso nome, "
-                               "operazione e spessore)"))
+                               "operazione, spessore e modalità; con una modalità diversa se ne aggiunge una nuova)"))
         self.b_save.clicked.connect(self._save)
         self.b_from_layer = QPushButton(style.icon("layers"), tr("Dal livello"))
         self.b_from_layer.setToolTip(tr("Riempie i campi con le impostazioni del livello corrente"))
@@ -171,6 +172,22 @@ class MaterialLibraryDialog(QDialog):
         lab.setObjectName("muted")
         self.source_note = lab
         bottom.addWidget(lab, 1)
+        # 0.23.18: la propria libreria in un file (cambio di PC, copia di sicurezza, scambio fra laboratori)
+        self.b_lib_export = QPushButton(tr("Esporta la libreria…"))
+        self.b_lib_export.setToolTip(tr("Salva in un file le tue voci (non le tabelle dei produttori), per ritrovarle "
+                                        "dopo un cambio di computer o darle a qualcuno"))
+        self.b_lib_export.clicked.connect(lambda: self._lib_done(export_library(self)))
+        self.b_lib_import = QPushButton(tr("Importa una libreria…"))
+        self.b_lib_import.setToolTip(tr("Aggiunge le voci di un file di libreria alle tue, oppure le sostituisce. Prima "
+                                        "di scrivere FreeLaserCut fa da solo una copia della libreria di adesso"))
+        self.b_lib_import.clicked.connect(lambda: self._lib_done(import_library(self)))
+        self.lib_note = QLabel("")
+        self.lib_note.setObjectName("muted")
+        self.lib_note.setWordWrap(True)
+        self.lib_note.setVisible(False)
+        v.addWidget(self.lib_note)
+        bottom.addWidget(self.b_lib_export)
+        bottom.addWidget(self.b_lib_import)
         close = QPushButton(tr("Chiudi"))
         close.clicked.connect(self.accept)
         bottom.addWidget(close)
@@ -232,7 +249,14 @@ class MaterialLibraryDialog(QDialog):
         user_keys = {m.key() for m in mats.load_user()}
         groups = {}
         mono = style.mono_font(9)
-        for m in mats.library(self.ratio(), self.model(), self.reference()):
+        voci = mats.library(self.ratio(), self.model(), self.reference())
+        # 0.23.18: due voci con lo stesso materiale, operazione e spessore e modalità diversa (es. incisione a linea e a
+        # riempimento) si distinguono scrivendo la modalità
+        conta = {}
+        for m in voci:
+            k = (m.name.lower(), m.label())
+            conta[k] = conta.get(k, 0) + 1
+        for m in voci:
             hay = f"{m.name} {m.shown_name()} {m.operation} {m.label()} {m.thickness:g} {m.note} {m.shown_note()}"
             hay = hay.lower()
             if op and m.operation != op or any(t not in hay for t in q):
@@ -245,7 +269,8 @@ class MaterialLibraryDialog(QDialog):
                 f.setWeight(f.Weight.DemiBold)
                 g.setFont(0, f)
                 self.tree.addTopLevelItem(g)
-            it = QTreeWidgetItem([("★ " if m.key() in user_keys else "") + m.label(), f"{m.power:g}%", f"{m.speed:g}",
+            riga = m.label() + (f" · {m.mode_label()}" if conta[(m.name.lower(), m.label())] > 1 else "")
+            it = QTreeWidgetItem([("★ " if m.key() in user_keys else "") + riga, f"{m.power:g}%", f"{m.speed:g}",
                                   f"{m.passes}"])
             for c in (1, 2, 3):
                 it.setFont(c, mono)
@@ -276,7 +301,7 @@ class MaterialLibraryDialog(QDialog):
             return
         user = m.key() in {u.key() for u in mats.load_user()}
         self.b_del.setEnabled(user)
-        self.title.setText(f"{m.shown_name()} — {m.label()}")
+        self.title.setText(f"{m.shown_name()} — {m.label()} · {m.mode_label()}")
         # 0.23.12: le voci di un'altra tabella (betulla, AlgoLaser) sul B1 sono adattate ai suoi watt: è una stima
         other_on_b1 = not self.ratio() and self.reference() and m.source == mats._AL
         self.src.setText(tr("Voce tua") if user else
@@ -365,6 +390,150 @@ class MaterialLibraryDialog(QDialog):
         user = [u for u in mats.load_user() if u.key() != m.key()]
         mats.save_user(user)
         self.refresh()
+
+    def _lib_done(self, msg):
+        if msg:
+            self.lib_note.setText(msg)
+            self.lib_note.setVisible(True)
+        self.refresh()
+
+
+# ===================================================================== 0.23.18: esporta / importa la libreria
+def _ask(parent, title, text, buttons, default=0):
+    """Domanda con pulsanti scritti -> indice del pulsante scelto (None = annullato). Senza finestre (prove): default."""
+    import os
+
+    if os.environ.get("FLC_NO_DIALOGS"):
+        return default
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setText(text)
+    made = [box.addButton(b, QMessageBox.AcceptRole) for b in buttons]
+    cancel = box.addButton(tr("Annulla"), QMessageBox.RejectRole)
+    box.setDefaultButton(made[default])
+    box.exec()
+    got = box.clickedButton()
+    return None if got is cancel or got not in made else made.index(got)
+
+
+def export_library(parent, path=None, with_curves=None):
+    """Le voci dell'utente in un file -> testo dell'esito ("" se annullato). with_curves: anche i materiali imparati
+    (None = lo si chiede, se ce ne sono)."""
+    import os
+
+    from ..core import burn_curve
+    from PySide6.QtWidgets import QFileDialog
+
+    items = mats.load_user()
+    curves = [c for c in burn_curve.load_all() if c.ok]
+    if not items and not curves:
+        return tr("Non c'è niente da esportare: la tua libreria è vuota.")
+    if with_curves is None:
+        with_curves = bool(curves) and _ask(parent, tr("Esporta la libreria"), tr(
+            "Metto nel file anche i tuoi {0} materiali imparati (le curve delle foto)?", len(curves)),
+            [tr("Sì, anche quelli"), tr("Solo le voci")]) == 0
+    if path is None:
+        if os.environ.get("FLC_NO_DIALOGS"):
+            return ""
+        path, _ = QFileDialog.getSaveFileName(parent, tr("Esporta la libreria"), tr("materiali") + mats.LIB_EXT,
+                                              tr("Libreria di materiali di FreeLaserCut (*{0})", mats.LIB_EXT))
+    if not path:
+        return ""
+    if not path.lower().endswith(mats.LIB_EXT):
+        path += mats.LIB_EXT
+    try:
+        from .. import safe_write
+
+        safe_write.write_text(path, mats.export_library_text(items, curves if with_curves else None))
+    except OSError as exc:
+        return tr("Non riesco a salvare il file: {0}", exc)
+    if with_curves and curves:
+        return tr("Esportate {0} voci e {1} materiali imparati.", len(items), len(curves))
+    return tr("Esportate {0} voci.", len(items))
+
+
+def import_library(parent, path=None, mode=None, keep=None):
+    """Le voci di un file di libreria -> testo dell'esito ("" se annullato). mode "add" | "replace" e keep "mine" |
+    "theirs" (None = lo si chiede). Prima di scrivere: copia della libreria di adesso. Niente va alla macchina."""
+    import os
+    import uuid
+
+    from ..core import burn_curve
+    from PySide6.QtWidgets import QFileDialog
+
+    if path is None:
+        if os.environ.get("FLC_NO_DIALOGS"):
+            return ""
+        path, _ = QFileDialog.getOpenFileName(parent, tr("Importa una libreria"), "", tr(
+            "Libreria di materiali di FreeLaserCut (*{0});;Tutti i file (*)", mats.LIB_EXT))
+    if not path:
+        return ""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as fh:
+            raw = fh.read(mats.MAX_LIB_FILE + 1) if size <= mats.MAX_LIB_FILE else b"x" * (mats.MAX_LIB_FILE + 1)
+    except OSError as exc:
+        return tr("Non riesco a leggere il file: {0}", exc)
+    have = mats.load_user()
+    res = mats.read_library(raw, have)
+    if res["error"]:
+        if not os.environ.get("FLC_NO_DIALOGS"):
+            QMessageBox.warning(parent, tr("Importa una libreria"), res["error"])
+        return res["error"]
+    if not res["entries"] and not res["curves"]:
+        msg = tr("Nel file non c'è nessuna voce valida.")
+        if res["discarded"]:
+            msg += " " + tr("Scartate perché sbagliate: {0}.", "; ".join(f"«{n}» ({w})" for n, w in res["discarded"][:6]))
+        return msg
+    if mode is None:
+        if not have:
+            mode = "add"
+        else:
+            k = _ask(parent, tr("Importa una libreria"), tr(
+                "Nel file ci sono {0} voci; tu ne hai già {1}. Che cosa faccio?", len(res["entries"]), len(have)),
+                [tr("Aggiungi alle mie voci"), tr("Sostituisci tutta la libreria")])
+            if k is None:
+                return ""
+            mode = ("add", "replace")[k]
+    if mode == "add" and res["duplicates"] and keep is None:
+        nomi = ", ".join(f"«{shown(k_[0])}»" for k_ in res["duplicates"][:5]) + (" …" if len(res["duplicates"]) > 5 else "")
+        k = _ask(parent, tr("Importa una libreria"), tr(
+            "{0} voci del file ci sono già anche fra le tue (stesso materiale, operazione, spessore e modalità): {1}. Quali tengo?",
+            len(res["duplicates"]), nomi), [tr("Tengo le mie"), tr("Uso quelle del file")])
+        if k is None:
+            return ""
+        keep = ("mine", "theirs")[k]
+    new = mats.merge_library(have, res["entries"], mode, keep or "mine")
+    try:
+        copia = mats.backup_user()
+        mats.save_user(new)
+        n_curve = 0
+        if res["curves"]:
+            uids = {c.uid for c in burn_curve.load_all()}
+            for c in res["curves"]:
+                if c.uid in uids:
+                    c.uid = uuid.uuid4().hex[:12]
+                burn_curve.put(c)
+                uids.add(c.uid)
+                n_curve += 1
+    except OSError as exc:
+        return tr("Non riesco a scrivere la libreria: {0}. La libreria di prima è rimasta com'era.", exc)
+    if parent is not None:
+        parent._lib_backup = copia  # per «Rimetti la libreria di prima» (assistenza e prove)
+    nuove = len([m for m in res["entries"] if m.key() not in {h.key() for h in have}])
+    msg = [tr("Libreria sostituita: {0} voci.", len(new)) if mode == "replace" else
+           tr("Aggiunte {0} voci: ora ne hai {1}.", nuove, len(new))]
+    if mode == "add" and keep == "theirs" and res["duplicates"]:
+        msg.append(tr("Sostituite con quelle del file: {0}.", len(res["duplicates"])))
+    if n_curve:
+        msg.append(tr("Materiali imparati aggiunti: {0}.", n_curve))
+    if res["discarded"]:
+        msg.append(tr("Scartate perché sbagliate: {0}.", "; ".join(f"«{n}» ({w})" for n, w in res["discarded"][:6])))
+    if res["over"]:
+        msg.append(tr("{0} voci non entrano: al massimo {1}.", res["over"], mats.MAX_USER))
+    if copia:
+        msg.append(tr("La libreria di prima è salvata in «{0}».", os.path.basename(copia)))
+    return " ".join(msg)
 
 
 # ===================================================================== test materiale
@@ -690,6 +859,12 @@ class MaterialTestDialog(QDialog):
         f.addRow(tr("Interlinea"), self.interval)
         f.addRow(tr("Passate"), self.passes)
         f.addRow(tr("Angolo in basso a sinistra"), posr)
+        # 0.23.18 (rapporto 7DE2): chi sceglie «Partenza» nel pannello Laser si aspetta che valga anche qui
+        self.pos_note = QLabel(tr("Il test parte da questo angolo del piano: «Partenza» del pannello Laser qui non "
+                                  "conta. Il pulsante con il mirino mette la posizione della testa."))
+        self.pos_note.setObjectName("muted")
+        self.pos_note.setWordWrap(True)
+        f.addRow("", self.pos_note)
         f.addRow("", self.labels)
         self.label_row = QLabel(tr("Scritte"))
         f.addRow(self.label_row, lr)
@@ -910,6 +1085,9 @@ class MaterialTestDialog(QDialog):
                                  brightness=leaf.brightness, contrast=leaf.contrast, gamma=leaf.gamma, cs=cs)
 
     def _at_head(self):
+        from . import head_here
+
+        head_here.refresh(self)  # 0.23.18: la posizione di adesso, non quella dell'apertura
         if self.head_bed is not None:
             self.x0.setValue(max(0.0, self.head_bed[0]))
             self.y0.setValue(max(0.0, self.head_bed[1]))

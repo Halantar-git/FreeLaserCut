@@ -112,7 +112,9 @@ class MachinePanel(QWidget):
                      ("fl", tr("davanti a sinistra")), ("fr", tr("davanti a destra")), ("c", tr("al centro del piano"))):
             self.park_home.addItem(t, k)
         self.park_home.setToolTip(tr("Dopo l'homing fatto con il pulsante la testa va in quel punto del piano (a 10 mm "
-                                     "dai bordi). Utile se la camera è sul coperchio: la testa non copre il piano."))
+                                     "dai bordi). Utile se la camera è sul coperchio: la testa non copre il piano.")
+                                  + " " + tr("Ci va anche alla fine dei lavori di prova (test materiale e simili) e, con "
+                                             "la spunta nel pannello Laser, alla fine di ogni lavoro."))
         self.park_home.activated.connect(lambda *_: self.set_park(self.park_home.currentData()))
         pr.addWidget(self.park_home)
         pr.addStretch(1)

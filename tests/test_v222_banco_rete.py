@@ -5,6 +5,7 @@ ogni avvio e non si poteva più entrare, nemmeno per mandare un rapporto).
 Rete di sicurezza: ogni avvio vero nel Banco lascia un segno (banco-avvio.txt) che si toglie quando la finestra è
 aperta da qualche secondo o alla chiusura normale. Se all'avvio dopo il segno c'è ancora, per quella volta si parte in
 Classica con una fascia che lo dice; alla seconda volta di seguito la scelta salvata diventa Classica.
+0.23.18 (K2): prima della Classica il Banco si riprova a gradini; qui le parti toccate sono aggiornate.
 In più: la prova d'avvio di GitHub apre anche il Banco con la finestra vera, e sul Mac «Officina sul secondo monitor»
 parte spenta."""
 import os
@@ -83,18 +84,19 @@ check("tanti avvii buoni di seguito: sempre Banco, mai un segno rimasto", start(
 banco.guard_ok()
 
 # ================================================================ 3. Banco che non si apre
+# 0.23.18 (K2): prima della Classica si prova il Banco a gradini (prova completa in test_v2318_banco_scala.py)
 start()
 crash()
 check("il Banco muore all'avvio: il segno «1» resta", mark() == "1")
-check("avvio dopo: Classica per questa volta, con il motivo «una»; la scelta salvata resta Banco",
-      start() == ("una", "classica") and qs.value("ui_mode") == "banco" and mark() == "1 classica", (mark(), qs.value("ui_mode")))
+check("avvio dopo: (0.23.18) Banco al gradino 2, senza la disposizione salvata; la scelta salvata resta Banco",
+      start() == ("gradino2", "banco") and qs.value("ui_mode") == "banco" and mark() == "2 gradino=2", (mark(), qs.value("ui_mode")))
+crash()
+check("muore di nuovo: gradino 3 (segno «3 gradino=3»)", start() == ("gradino3", "banco") and mark() == "3 gradino=3", mark())
+crash()
+check("muore anche al gradino 3: la scelta salvata diventa Classica (motivo «scala») e il segno si toglie",
+      start() == ("scala", "classica") and qs.value("ui_mode") == "classica" and mark() is None, (mark(), qs.value("ui_mode")))
 check("…e nel processo l'interfaccia è Classica dappertutto (menu, finestre)", banco.ui_mode(qs) == "classica"
       and not banco.needs_choice(qs))
-crash()
-check("avvio dopo, senza fare niente: si riprova il Banco (segno «2»)", start() == (None, "banco") and mark() == "2", mark())
-crash()
-check("muore di nuovo: all'avvio dopo la scelta salvata diventa Classica (motivo «due») e il segno si toglie",
-      start() == ("due", "classica") and qs.value("ui_mode") == "classica" and mark() is None, (mark(), qs.value("ui_mode")))
 crash()
 check("da lì in poi: Classica normale, senza motivo", start() == (None, "classica") and mark() is None)
 
@@ -102,9 +104,7 @@ check("da lì in poi: Classica normale, senza motivo", start() == (None, "classi
 banco.save_mode("banco")
 start()
 crash()
-start()  # Classica per una volta
-crash()
-start()  # riprova
+start()  # gradino 2
 banco.guard_ok()
 check("fallito, poi riuscito: il conto riparte da zero", mark() is None and start() == (None, "banco") and mark() == "1")
 banco.guard_ok()
@@ -135,40 +135,31 @@ banco.guard_clear()
 
 # ================================================================ 5. la fascia e i suoi pulsanti
 banco.save_mode("banco")
-start()
-crash()
+for _ in range(3):
+    start()
+    crash()
 reason = banco.guard_start()
 w = MainWindow()
-check("dopo un avvio fallito la finestra nasce in Classica (niente Banco)", reason == "una" and w.ui_mode == "classica"
+check("dopo tre avvii falliti la finestra nasce in Classica (niente Banco)", reason == "scala" and w.ui_mode == "classica"
       and w.banco is None)
 w.banco_fallback_banner(reason)
-labels = [b.text() for b in w.banner.findChildren(QPushButton)]
-text = " ".join(lab.text() for lab in w.banner.findChildren(type(w.banner_label))) if hasattr(w, "banner_label") else ""
-check("fascia «per questa volta usa la Classica» con Manda un rapporto, Riprova il Banco, Resta in Classica",
-      w.banner.isVisibleTo(w) and w.banco_fallback == "una"
-      and all(any(t in lab for lab in labels) for t in ("Manda un rapporto", "Riprova il Banco", "Resta in Classica")), labels)
-w.keep_classic()
-check("«Resta in Classica»: scelta salvata Classica, segno tolto, fascia chiusa", qs.value("ui_mode") == "classica"
-      and mark() is None and not w.banner.isVisibleTo(w))
-w.banco_fallback_banner("due")
 labels = [b.text() for b in w.banner.findChildren(QPushButton) if b.isVisibleTo(w.banner)]
-check("fascia dopo due volte: senza «Resta in Classica» (lo è già)", w.banco_fallback == "due"
-      and any("Riprova il Banco" in lab for lab in labels) and not any("Resta in Classica" in lab for lab in labels), labels)
+check("fascia «da ora usa la Classica» con Manda un rapporto e Riprova il Banco",
+      w.banner.isVisibleTo(w) and w.banco_fallback == "scala"
+      and all(any(t in lab for lab in labels) for t in ("Manda un rapporto", "Riprova il Banco")), labels)
 closed = []
 w.close = lambda: closed.append(1) or True
 w.retry_banco()
-check("«Riprova il Banco»: scelta salvata Banco, il prossimo avvio prova il Banco, il programma si riavvia",
-      qs.value("ui_mode") == "banco" and mark() == "1 classica" and closed == [1] and w._restart is True)
-crash()
-check("…e l'avvio dopo prova davvero il Banco", start() == (None, "banco") and mark() == "2")
-crash()
-check("…se non va, torna la Classica per sempre", start() == ("due", "classica") and qs.value("ui_mode") == "classica")
+check("«Riprova il Banco»: scelta salvata Banco, segno tolto, il programma si riavvia",
+      qs.value("ui_mode") == "banco" and mark() is None and closed == [1] and w._restart is True)
+check("…e l'avvio dopo prova davvero il Banco, dal gradino 1", start() == (None, "banco") and mark() == "1")
 crash()
 del w.close
 w.editor.dirty = False
 
 # ================================================================ 6. Banco vero: la chiusura normale toglie il segno
 banco.save_mode("banco")
+banco.guard_clear()
 check("avvio nel Banco", start() == (None, "banco") and mark() == "1")
 wb = MainWindow()
 check("la finestra nasce nel Banco", wb.ui_mode == "banco" and wb.banco is not None)

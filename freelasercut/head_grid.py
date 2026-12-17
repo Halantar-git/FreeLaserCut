@@ -1527,6 +1527,8 @@ class HeadCheckJob(hc.HeadCalibration):
     urtata o spostata nel supporto), che gli spostamenti da soli non possono vedere.
     finished(dict | None, testo)."""
 
+    incide = False  # 0.23.18: non incide dischi (messaggio dell'allarme 1)
+
     def __init__(self, ctl, cam, profile, model, dot=False, power_pct=None):
         super().__init__(ctl, cam, profile, power_pct or model.power_pct or hc.DEFAULT_POWER, ask_confirm=False)
         self.model = model
@@ -1837,6 +1839,8 @@ class BedAlignJob(hc.AutoCam):
     """«Allinea con la camera della testa» (thread). La testa va fuori dall'inquadratura della camera del piano per la
     foto del piano, poi la camera della testa guarda i punti. Laser sempre spento.
     finished(dict con la correzione | None, testo)."""
+
+    incide = False  # 0.23.18: non incide dischi (messaggio dell'allarme 1)
 
     def __init__(self, ctl, head_cam, profile, head_model, bed_cam, bed_model, park=None, zone=None):
         super().__init__(ctl, head_cam, profile, grid_n=1, method="bedalign")

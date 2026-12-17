@@ -159,11 +159,29 @@ class LaserPanel(QWidget):
                                          "un angolo, il centro di un lato o il centro. Utile per vedere sul materiale "
                                          "dove cadrà quel punto del lavoro."))
         v.addWidget(row(QLabel(tr("Partenza")), self.start_from, self.anchor))
+        # 0.23.18 (Daniel, dima con le penne): il punto scelto si prende su tutto il disegno, anche sui livelli spenti,
+        # così spegnendo il livello della dima la scritta resta dov'è rispetto alla dima
+        self.anchor_all = QCheckBox(tr("Il punto vale per tutto il disegno, anche i livelli spenti"))
+        self.anchor_all.setToolTip(tr(
+            "Con la partenza dalla testa o dall'origine utente il punto scelto con i 9 pallini si prende su tutto "
+            "quello che vedi sul piano, anche sui livelli con «Incidi» spento (per esempio una dima già tagliata): "
+            "spegnendo un livello il resto non si sposta. Senza la spunta vale solo quello che si incide."))
+        self.anchor_all.setChecked(self.qs.value("anchor_all", "false") == "true")
+        self.anchor_all.toggled.connect(lambda x: self.qs.setValue("anchor_all", "true" if x else "false"))
+        v.addWidget(self.anchor_all)
         v.addWidget(row(self.b_goto_anchor))
         self.only_sel = QCheckBox(tr("Solo gli oggetti selezionati"))
         self.finish_origin = QCheckBox(tr("A fine lavoro torna al punto di partenza"))
         self.finish_origin.setChecked(self.qs.value("finish_origin", "true") == "true")
         self.finish_origin.toggled.connect(lambda x: self.qs.setValue("finish_origin", "true" if x else "false"))
+        # 0.23.18 (rapporto 7DE2, Roberto C.): a fine lavoro al parcheggio scelto in Macchina → «Dopo l'homing»
+        self.finish_park = QCheckBox(tr("A fine lavoro la testa va al parcheggio"))
+        self.finish_park.setToolTip(tr(
+            "Finito il lavoro la testa va, a laser spento, nel punto scelto nella scheda Macchina → «Dopo l'homing», al "
+            "posto di tornare al punto di partenza. Con il rotativo non si muove."))
+        self.finish_park.setChecked(self.qs.value("finish_park", "false") == "true")
+        self.finish_park.toggled.connect(self._finish_park_toggled)
+        self.finish_origin.setEnabled(not self.finish_park.isChecked())
         self.optimize = QCheckBox(tr("Ottimizza i percorsi (fori prima, meno trasferimenti)"))
         self.optimize.setChecked(self.qs.value("optimize", "true") == "true")
         self.optimize.toggled.connect(lambda x: self.qs.setValue("optimize", "true" if x else "false"))
@@ -180,7 +198,7 @@ class LaserPanel(QWidget):
         self.verify_full.toggled.connect(lambda x: self.qs.setValue("verify_full", "true" if x else "false"))
         self.verify_full.setEnabled(self.verify_first.isChecked())
         self.verify_first.toggled.connect(self.verify_full.setEnabled)
-        for w in (self.only_sel, self.finish_origin, self.optimize, self.verify_first, self.verify_full):
+        for w in (self.only_sel, self.finish_origin, self.finish_park, self.optimize, self.verify_first, self.verify_full):
             v.addWidget(w)
         # 0.23.16: le pause di raffreddamento accese per questa macchina, in una riga (si cambiano da Laser → Sicurezza)
         self.cool_line = QLabel("")
@@ -337,10 +355,34 @@ class LaserPanel(QWidget):
             sl.setValue(100)
             self.ctl.set_override(kind, 100)
 
+    def _finish_park_toggled(self, on):
+        """0.23.18: «va al parcheggio» vale solo se il profilo ha un parcheggio; quando è spuntato, «torna al punto di
+        partenza» è grigio (ne vale uno solo)."""
+        win = self.window()
+        prof = getattr(win, "profile", None)
+        self.park_refused = False
+        if on and (prof is None or not hasattr(prof, "park_point") or prof.park_point() is None):
+            self.park_refused = True
+            self.finish_park.blockSignals(True)
+            self.finish_park.setChecked(False)
+            self.finish_park.blockSignals(False)
+            on = False
+            msg = tr("Scegli prima il parcheggio: scheda Macchina → «Dopo l'homing»")
+            bar = getattr(win, "statusBar", None)
+            if callable(bar):
+                bar().showMessage(msg, 8000)
+            if not os.environ.get("FLC_NO_DIALOGS"):
+                from PySide6.QtWidgets import QMessageBox
+
+                QMessageBox.information(self, tr("Parcheggio"), msg)
+        self.qs.setValue("finish_park", "true" if on else "false")
+        self.finish_origin.setEnabled(not on)
+
     def _start_changed(self):
         k = self.start_from.currentData()
         self.qs.setValue("start_from", k)
         self.anchor.setEnabled(True)  # in coordinate assolute serve solo a «Porta la testa qui»
+        self.anchor_all.setEnabled(k != "absolute")  # 0.23.18: in assolute il disegno sta dove lo vedi
         self.anchor.setToolTip(tr("Punto del lavoro che va sulla testa / sull'origine") if k != "absolute"
                                else tr("In coordinate assolute il lavoro sta dove lo vedi sul piano: il pallino "
                                        "indica solo il punto per «Porta la testa qui»"))

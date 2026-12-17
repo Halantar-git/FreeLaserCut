@@ -339,7 +339,7 @@ def build_job(nmap, pitch, x0, y0, power, speed, profile, alternate=True, title=
     w.raw("M5 S0")
     if air and air_cmd_off:
         w.raw(air_cmd_off)
-    w.rapid(0.0, 0.0)
+    w.rapid(*(profile.rest_point() if hasattr(profile, "rest_point") else (0.0, 0.0)))  # 0.23.18: parcheggio o casa
     w.raw("G54")
     job.lines = w.lines
     b, mv = w.burn, w.motion

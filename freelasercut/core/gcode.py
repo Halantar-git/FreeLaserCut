@@ -104,10 +104,14 @@ OVERSIZE = 100.0  # 0.23.7: un disegno oltre 100 volte il lato del piano non si 
 class JobOptions:
     start_from: str = "absolute"  # absolute | current | origin
     anchor: int = 0  # 0..8 per current / origin
+    # 0.23.18 (Daniel, dima con le penne): con «dalla testa» / «dall'origine utente» il punto di riferimento (i 9
+    # pallini) si prende su tutto il disegno che si vede, anche sui livelli con l'uscita spenta. Spento (di serie):
+    # solo su quello che si incide, come sempre
+    anchor_all: bool = False
     current_pos: tuple = (0.0, 0.0)  # posizione della testa, coordinate piano (per "current")
     work_origin: tuple = (0.0, 0.0)  # origine utente, coordinate piano (per "origin")
     laser_cmd: str = "M4"
-    finish: str = "origin"  # origin | stay
+    finish: str = "origin"  # origin | stay | park (0.23.18: al parcheggio di Macchina → «Dopo l'homing»)
     optimize: bool = True
     inner_first: bool = True
     only_ids: object = None  # set di id: solo la selezione
@@ -458,6 +462,21 @@ def _collect(doc, opts):
                 continue
             out.setdefault(leaf.layer, []).append((leaf, tf))
     return out
+
+
+def riferimento_tutto(doc):
+    """0.23.18 (Daniel): ingombro di tutto il disegno che si vede sul piano, anche sui livelli con l'uscita spenta (la
+    dima da tagliare una volta sola). Fuori: forme nascoste, livelli nascosti, livelli strumenti (dal 30: contorno del
+    materiale, guide). None se non c'è niente."""
+    rects = []
+    for s in doc.shapes:
+        if s.hidden:
+            continue
+        for leaf, tf in s.leaves():
+            if leaf.hidden or leaf.layer >= TOOL_LAYER or not doc.layer(leaf.layer).show:
+                continue
+            rects.append(tf.map(leaf.local_path()).boundingRect())
+    return geom.rect_union(rects) if rects else None
 
 
 def _polys_of(items, tol=geom.FLATTEN_TOL):
@@ -1159,6 +1178,10 @@ def _generate(doc: Document, profile, opts: JobOptions = None) -> GcodeJob:
     # ingombro del disegno (per l'ancoraggio)
     drawn = geom.rect_union(tf.map(leaf.local_path()).boundingRect()  # 0.20.2: anche linee piatte e punti
                             for cs in layers for leaf, tf in by_layer[cs.index])
+    if opts.anchor_all and opts.start_from != "absolute":
+        tutto = riferimento_tutto(doc)
+        if tutto is not None:
+            drawn = geom.rect_union([drawn, tutto])
     anchor = geom.rect_anchor(drawn, opts.anchor)
     big = OVERSIZE * max(bed[0], bed[1], 1.0)
     if drawn.width() > big or drawn.height() > big:
@@ -1492,7 +1515,15 @@ def _generate(doc: Document, profile, opts: JobOptions = None) -> GcodeJob:
     w.raw("M5 S0")
     if air_on and air_cmd_off:
         w.raw(air_cmd_off)
-    if opts.finish == "origin":
+    park = None
+    if opts.finish == "park" and not opts.rotary and not getattr(profile, "galvo", False):
+        # 0.23.18 (rapporto 7DE2): a fine lavoro la testa va al parcheggio del profilo, in tutti i modi di partenza.
+        # Con il rotativo l'asse Y è l'oggetto che gira e sul galvo non c'è una testa: lì non si muove niente.
+        # Senza un parcheggio nel profilo (tolto dopo aver scelto l'opzione) la testa resta dov'è.
+        park = profile.park_point() if hasattr(profile, "park_point") else None
+    if park is not None:
+        w.rapid(min(max(park[0], 0.0), bed[0]), min(max(park[1], 0.0), bed[1]))
+    elif opts.finish == "origin":
         # destinazione in coordinate PIANO: casa (assoluto) o punto di ancoraggio (attuale/origine).
         # Con coordinate macchina negative "G0 X0 Y0" porterebbe la testa all'angolo opposto.
         if opts.start_from == "absolute":

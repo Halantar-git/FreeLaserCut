@@ -616,7 +616,7 @@ def build_job(plan, profile):
         phase("sign", tr("firma «{0}»", clean_signature(r.signature)), s["power"], s["speed"])
         _emit_polys(w, sign, cs)
     w.raw("M5 S0")
-    w.rapid(0.0, 0.0)
+    w.rapid(*(profile.rest_point() if hasattr(profile, "rest_point") else (0.0, 0.0)))  # 0.23.18: parcheggio o casa
     w.raw("G54")
     w.raw("; " + tr("Buon appetito. Misura la temperatura prima di assaggiare."))
     marks.append(["end", "", len(w.lines), w.cut, 0.0, 1.0])

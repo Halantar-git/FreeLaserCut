@@ -233,6 +233,59 @@ def set_smooth(sp, ni):
     nd.smooth = True
 
 
+def remove_handles(nd):
+    """0.23.18 (Ale, 16/12): toglie le due maniglie del nodo: diventa uno spigolo vivo e i tratti accanto, da quel
+    lato, partono dritti (un tratto resta curvo solo se ha ancora la maniglia all'altro capo)."""
+    nd.cin = None
+    nd.cout = None
+    nd.smooth = False
+
+
+def set_symmetric(sp, ni):
+    """0.23.18: maniglie simmetriche: in linea, stessa lunghezza (la media delle due), direzione opposta. Un nodo già
+    morbido tiene la sua direzione; altrimenti la direzione è quella di «morbido» (dal nodo prima al nodo dopo).
+    Un estremo di una linea aperta ha una maniglia sola: diventa morbido e basta. La simmetria vale nel momento del
+    comando (le maniglie non sono legate per sempre: nei progetti si salva solo il tracciato)."""
+    nd = sp.nodes[ni]
+    li = math.dist(nd.cin, nd.pt()) if nd.cin else 0.0
+    lo = math.dist(nd.cout, nd.pt()) if nd.cout else 0.0
+    if nd.smooth and li > 1e-9 and lo > 1e-9:
+        tx, ty = nd.cout[0] - nd.cin[0], nd.cout[1] - nd.cin[1]
+        L = math.hypot(tx, ty)
+        tx, ty = tx / L, ty / L
+    else:
+        set_smooth(sp, ni)
+        if not (nd.cin and nd.cout):
+            return
+        li, lo = math.dist(nd.cin, nd.pt()), math.dist(nd.cout, nd.pt())
+        tx, ty = nd.cout[0] - nd.x, nd.cout[1] - nd.y
+        L = math.hypot(tx, ty) or 1.0
+        tx, ty = tx / L, ty / L
+    m = (li + lo) / 2
+    if m < 1e-9:
+        return
+    nd.cin = (nd.x - tx * m, nd.y - ty * m)
+    nd.cout = (nd.x + tx * m, nd.y + ty * m)
+    nd.smooth = True
+
+
+def selected_segments(sp, chosen):
+    """0.23.18: i tratti del sottopercorso con tutti e due i nodi fra quelli scelti (indici). -> [(i, j)] nell'ordine
+    del percorso; il tratto di chiusura (ultimo -> primo) c'è solo nei percorsi chiusi."""
+    chosen = set(chosen)
+    return [(i, j) for i, j in sp.segments() if i in chosen and j in chosen and i != j]
+
+
+def insert_midpoints(sp, segs):
+    """0.23.18: un nodo a metà di ogni tratto (i, j) dell'elenco (dal più lontano al più vicino, così gli indici dei
+    tratti ancora da fare non cambiano). -> quanti nodi aggiunti."""
+    n = 0
+    for i, j in sorted(segs, key=lambda s: -s[0]):
+        insert_node(sp, i, j, 0.5)
+        n += 1
+    return n
+
+
 def straighten(sp, i, j):
     sp.nodes[i].cout = None
     sp.nodes[j].cin = None

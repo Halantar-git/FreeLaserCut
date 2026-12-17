@@ -19,6 +19,49 @@ from freelasercut.i18n import tr
 
 FATTO, ORA, DOPO = "fatto", "ora", "dopo"
 
+# 0.23.18 (studio del Falcon A1 e A1 Pro, 17/12): le Creality chiuse con la camera nel coperchio. Aree dei manuali
+# Creality: A1 10 W 381 × 305 mm (manuale V1.1, specifiche), A1 Pro 358 × 268 mm (manuale p. 14, FAQ del wiki).
+CREALITY_CHIUSE = {"A1": ("Creality Falcon A1 10W", "CV40-MASTER", (381.0, 305.0)),
+                   "A1 Pro": ("Creality Falcon A1 Pro 20W", "A1 PRO LASER MASTER", (358.0, 268.0))}
+AREA_TOLL = 6.0  # mm: la scheda dell'A1 Pro dichiara 363 × 273, il manuale 358 × 268
+
+
+def creality_chiusa(profile, ctl=None):
+    """"A1", "A1 Pro" o None. Dal modello del profilo oppure dalla scheda letta: chi rinomina il profilo perde il modello
+    (riesame del 14/12, punto 3), il nome della scheda resta."""
+    model = str(getattr(profile, "model", "") or "")
+    for kind, (name, _board, _area) in CREALITY_CHIUSE.items():
+        if model == name:
+            return kind
+    testo = " ".join([str(getattr(profile, k, "") or "") for k in ("board", "vendor_fw", "firmware")]
+                     + [str(x) for x in (getattr(ctl, "board_info", None) or [])]).upper()
+    if CREALITY_CHIUSE["A1 Pro"][1] in testo:
+        return "A1 Pro"
+    if CREALITY_CHIUSE["A1"][1] in testo:
+        return "A1"
+    return None
+
+
+def nota_creality(kind, profile):
+    """(testo, area diversa) del promemoria in cima alla parte «telecamera dall'alto». Solo testo: la calibrazione non
+    cambia. Fonti: wiki Creality (laser che non emette, FAQ A1 Pro, calibrazione della camera), manuali A1 e A1 Pro."""
+    ax, ay = CREALITY_CHIUSE[kind][2]
+    bx, by = float(getattr(profile, "bed_x", 0) or 0), float(getattr(profile, "bed_y", 0) or 0)
+    diversa = abs(bx - ax) > AREA_TOLL or abs(by - ay) > AREA_TOLL
+    righe = [tr("<b>Creality Falcon {0}: prima di calibrare</b>", kind),
+             "• " + tr("coperchio e sportello chiusi: a macchina aperta il laser non si accende e i dischi non vengono;"),
+             "• " + tr("sotto, un cartone o un legno a tinta unita sopra il nido d'ape;")]
+    if kind == "A1 Pro":
+        righe.append("• " + tr("niente luci forti dentro la macchina: possono far scattare l'allarme fiamma;"))
+        righe.append("• " + tr("messa a fuoco con l'autofocus della macchina, sul cartoncino;"))
+    else:
+        righe.append("• " + tr("niente luci forti dentro la macchina;"))
+    righe.append("• " + tr("area del profilo {0:g} × {1:g} mm; quella del modello è {2:g} × {3:g} mm.", bx, by, ax, ay))
+    if diversa:
+        righe.append("<b>" + tr("L'area del profilo è diversa da quella del modello: controllala nella scheda Macchina "
+                                "prima di calibrare.") + "</b>")
+    return "<br>".join(righe), diversa
+
 
 class Passo(QWidget):
     """Un passo numerato: pallino (numero o ✓), titolo, riga di stato e il contenuto sotto."""
@@ -192,6 +235,21 @@ class CalibrazioneCamere(QDialog):
         self.stato_alto = QLabel("")
         self.stato_alto.setWordWrap(True)
         la.addWidget(self.stato_alto)
+        # 0.23.18: promemoria per i Creality Falcon A1 e A1 Pro (visibile solo per loro)
+        self.creality = QFrame()
+        self.creality.setObjectName("creality_nota")
+        cv = QVBoxLayout(self.creality)
+        cv.setContentsMargins(8, 6, 8, 6)
+        self.creality_txt = QLabel("")
+        self.creality_txt.setTextFormat(Qt.RichText)
+        self.creality_txt.setWordWrap(True)
+        cv.addWidget(self.creality_txt)
+        self.b_creality_area = QPushButton(tr("Apri la scheda Macchina"))
+        self.b_creality_area.clicked.connect(lambda: self.win.show_machine_panel())
+        cv.addWidget(self.b_creality_area, 0, Qt.AlignLeft)
+        self.creality.setStyleSheet(f"QFrame#creality_nota {{ border: 1px solid {C['border']}; border-radius: 6px; }}")
+        self.creality.setVisible(False)
+        la.addWidget(self.creality)
         self.a1 = Passo(1, tr("Quale telecamera"))
         r = QHBoxLayout()
         self.combo_alto = QComboBox()
@@ -311,6 +369,17 @@ class CalibrazioneCamere(QDialog):
                     alto_cal=alto_cal, alto_raw=alto_raw, alto_occupata=p.autocam is not None,
                     collegato=bool(getattr(p.ctl, "connected", False)), telefono=p.is_phone())
 
+    def _nota_creality(self):
+        kind = creality_chiusa(self.win.profile, getattr(self.win, "ctl", None))
+        if kind is None:
+            self.creality.setVisible(False)
+            return
+        testo, diversa = nota_creality(kind, self.win.profile)
+        if self.creality_txt.text() != testo:
+            self.creality_txt.setText(testo)
+        self.b_creality_area.setVisible(diversa)
+        self.creality.setVisible(True)
+
     def aggiorna(self):
         s = self.stato()
         k, p = self.card, self.panel
@@ -336,6 +405,7 @@ class CalibrazioneCamere(QDialog):
         self.t2.apri(s["testa_cam"] and not s["testa_occupata"])
         self.t3.apri(s["testa_cal"] and s["testa_cam"] and not s["testa_occupata"])
         # --- alto
+        self._nota_creality()
         _copia_voci(p.combo, self.combo_alto)
         self._colore(self.stato_alto, p.state)
         self.a1.imposta(FATTO if s["alto_cam"] else ORA,

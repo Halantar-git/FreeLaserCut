@@ -126,6 +126,20 @@ IMAGE_STARTS = {
 }
 
 
+def clean_material(m):
+    """0.23.18: il materiale di un livello letto da un file (anche rovinato o di una versione futura) -> dict pulito
+    {"nome", "operazione", "spessore"} oppure {}."""
+    if not isinstance(m, dict):
+        return {}
+    nome = m.get("nome")
+    if not isinstance(nome, str) or not nome.strip():
+        return {}
+    op = m.get("operazione") if isinstance(m.get("operazione"), str) else ""
+    t = m.get("spessore")
+    t = float(t) if isinstance(t, (int, float)) and not isinstance(t, bool) and t == t and 0.0 <= t <= 1000.0 else 0.0
+    return {"nome": " ".join(nome.split())[:80], "operazione": " ".join(op.split())[:20], "spessore": round(t, 2)}
+
+
 @dataclass
 class CutSettings:
     index: int = 0
@@ -191,6 +205,10 @@ class CutSettings:
     outline_speed: float = 1500.0  # mm/min
     outline_power: float = 30.0  # %
     outline_passes: int = 1
+    # 0.23.18 (proposta dei costi 2.3 e dei valori per macchina, punto 3): il materiale applicato dalla libreria al
+    # livello, {"nome", "operazione", "spessore"}. Vuoto = non si sa. Non entra nel G-code. Nel file solo se c'è, così
+    # i progetti senza materiale si salvano come prima e le versioni vecchie lo ignorano
+    material: dict = field(default_factory=dict)
 
     @property
     def color(self):
@@ -200,12 +218,26 @@ class CutSettings:
         return self.name or f"C{self.index:02d}"
 
     def to_dict(self):
-        return asdict(self)
+        d = asdict(self)
+        if not d.get("material"):
+            d.pop("material", None)  # 0.23.18: solo se c'è (file identici a prima per chi non usa la libreria)
+        return d
+
+    def material_label(self):
+        """0.23.18: «Pioppo 3 mm» (nome come si vede, più lo spessore se c'è), o "" se il livello non lo sa."""
+        m = self.material if isinstance(self.material, dict) else {}
+        if not m.get("nome"):
+            return ""
+        from .materials import shown
+
+        t = m.get("spessore") or 0.0
+        return shown(m["nome"]) + (f" {t:g} mm" if t else "")
 
     @classmethod
     def from_dict(cls, d):
         known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
         cs = cls(**known)
+        cs.material = clean_material(cs.material)
         if not isinstance(cs.image_start, str) or cs.image_start not in IMAGE_STARTS:  # versione futura o file rovinato
             cs.image_start = "top"
         if not isinstance(cs.burn_curve, str):

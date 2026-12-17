@@ -79,7 +79,14 @@ import hashlib  # noqa: E402
 
 
 def impronta(**kw):
-    return hashlib.md5("\n".join(M.build(M.TestSpec(**kw), prof).lines).encode()).hexdigest()[:12]
+    lines = list(M.build(M.TestSpec(**kw), prof).lines)
+    # 0.23.18 (rapporto 7DE2): il lavoro di prova non finisce più nel punto 0,0 del piano ma vicino a casa, a 10 mm
+    # dai bordi. Per il confronto con le impronte della 0.22.4 si rimette quella sola riga: tutto il resto è identico.
+    i = max(k for k, r in enumerate(lines) if r.startswith("G0"))
+    if lines[i] != "G0 X10 Y10" or lines[i + 1:] != ["G54"]:
+        return "fine del lavoro inattesa: " + repr(lines[i - 1:])
+    lines[i] = "G0 X0 Y0"
+    return hashlib.md5("\n".join(lines).encode()).hexdigest()[:12]
 
 
 # impronte calcolate sulla 0.22.4, prima di questa modifica

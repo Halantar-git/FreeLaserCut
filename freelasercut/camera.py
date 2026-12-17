@@ -84,6 +84,7 @@ _MODES_OTHER = (
     ("any-nativa", "CAP_ANY", None, None),
 )
 MODES_FILE = "camera_modi.json"
+MIN_USABLE = (320, 240)  # 0.23.18: sotto, l'immagine di una telecamera non serve (vedi too_small)
 CAMERA_LOG = []  # ultime righe sulle telecamere: entrano nel rapporto per l'assistenza
 LAST_PROBE = {}  # {indice: {"mode", "black", "size", "mean"}} dell'ultima ricerca
 NAMES = {}  # {indice: nome} delle telecamere USB, quando il sistema lo dice
@@ -181,17 +182,26 @@ def _ordered_modes(index, first=None):
     return all_
 
 
+def too_small(frame):
+    """0.23.18 (rapporto BCCA): immagine più piccola di MIN_USABLE. Una camera letta così (160 × 120 al posto di
+    1920 × 1080) non è nera ma non serve: il puntino della calibrazione non si vede."""
+    return frame is not None and (frame.shape[1] < MIN_USABLE[0] or frame.shape[0] < MIN_USABLE[1])
+
+
 def open_capture(index, warm=2.5, first=None, only_first=False, size=None):
-    """Apre la telecamera nel primo modo che dà un'immagine non nera.
+    """Apre la telecamera nel primo modo che dà un'immagine non nera e non minuscola.
     Restituisce (cap, modo, fotogramma, nera) oppure (None, None, None, True) se non si apre in nessun modo.
     Se tutti i modi danno nero, tiene quello con l'immagine più chiara (può essere davvero buio).
+    0.23.18: un'immagine sotto MIN_USABLE non ferma la ricerca e non si ricorda; se nessun modo dà di meglio si tiene
+    la più grande. Con only_first, se il primo modo dà un'immagine così, si provano anche gli altri.
     size (0.20.0, camera della testa): risoluzione chiesta al posto di quella dei modi."""
     best = None  # (luminosità, cap, modo, fotogramma)
+    small = None  # (punti, cap, modo, fotogramma): la più grande fra le immagini minuscole non nere
     tried = _ordered_modes(index, first)
-    if only_first:
-        tried = tried[:1]
     want = size
-    for name, api_name, size, fourcc in tried:
+    for n, (name, api_name, size, fourcc) in enumerate(tried):
+        if only_first and n >= 1 and small is None:
+            break
         if want is not None and size is not None:
             size = tuple(want)
         api = getattr(cv2, api_name, cv2.CAP_ANY)
@@ -223,19 +233,35 @@ def open_capture(index, warm=2.5, first=None, only_first=False, size=None):
         mean, bright = frame_stats(frame)
         shape = "nessun fotogramma" if frame is None else f"{frame.shape[1]}×{frame.shape[0]}"
         black = frame is None or is_black(frame)
+        tiny = not black and too_small(frame)
         cam_log(f"camera {index} · {name}: {shape}, luminosità media {mean:.0f}, chiaro {bright:.0f}"
-                f"{' (NERA)' if black else ''}, {reads} letture in {time.time() - t0:.1f} s")
-        if frame is not None and not black:
-            if best is not None:
-                best[1].release()
+                f"{' (NERA)' if black else ''}{' (TROPPO PICCOLA)' if tiny else ''}, {reads} letture in "
+                f"{time.time() - t0:.1f} s")
+        if frame is not None and not black and not tiny:
+            for other in (best, small):
+                if other is not None:
+                    other[1].release()
             remember_mode(index, name)
             return cap, name, frame, False
-        if frame is not None and (best is None or bright > best[0]):
+        if tiny:
+            area = frame.shape[0] * frame.shape[1]
+            if small is None or area > small[0]:
+                if small is not None:
+                    small[1].release()
+                small = (area, cap, name, frame)
+            else:
+                cap.release()
+        elif frame is not None and (best is None or bright > best[0]):
             if best is not None:
                 best[1].release()
             best = (bright, cap, name, frame)
         else:
             cap.release()
+    if small is not None:  # meglio un'immagine piccola che una nera; il modo non si ricorda
+        if best is not None:
+            best[1].release()
+        cam_log(f"camera {index}: nessun modo dà più di {small[3].shape[1]}×{small[3].shape[0]}")
+        return small[1], small[2], small[3], False
     if best is None:
         return None, None, None, True
     return best[1], best[2], best[3], True
@@ -1208,6 +1234,10 @@ class AutoCam(QObject):
     finished = Signal(object, str)  # CameraModel | None, messaggio
     photo_ready = Signal(object)  # 0.17.5, metodo "photo": foto dei dischi incisi per metterli a mano
 
+    # 0.23.18: False nelle procedure che muovono la testa senza incidere dischi («Controlla», allineamento, foto a
+    # mosaico): il messaggio dell'allarme 1 non parla di dischi da rifare
+    incide = True
+
     def __init__(self, ctl, cam, profile, grid_n=5, method="auto"):
         super().__init__()
         self.ctl = ctl
@@ -1326,20 +1356,30 @@ class AutoCam(QObject):
     def _check(self):
         if self._cancel.is_set():
             raise CalibrationCancelled()
-        if getattr(self.ctl, "reboots", 0) != self._reboots0:  # 0.21.2: mai continuare in una posizione sbagliata
+        code, when = getattr(self.ctl, "_last_alarm", (0, 0.0)) or (0, 0.0)
+        finecorsa = code == 1 and when >= getattr(self, "_t_start", 0.0)  # allarme 1 nato in questa procedura
+        riavviata = getattr(self.ctl, "reboots", 0) != self._reboots0
+        # 0.23.18 (riesame della F, problema 7): alcune schede dopo l'allarme 1 ripartono da sole. Prima usciva
+        # «controlla il cavo USB»; la causa è il finecorsa, e si dice quella
+        if riavviata and not finecorsa:  # 0.21.2: mai continuare in una posizione sbagliata
             raise BoardRebooted()
         if not self.ctl.connected:
             raise RuntimeError(tr("macchina disconnessa"))
-        if self.ctl.last_status.get("state") == "Alarm":
-            code, when = getattr(self.ctl, "_last_alarm", (0, 0.0)) or (0, 0.0)
-            if code == 1 and when >= getattr(self, "_t_start", 0.0):
-                # 0.23.17 (Stefano Modena, Falcon A1 Pro, rapporto 9317): finecorsa toccato durante la calibrazione
-                tx, ty = self.profile.travel()
+        if finecorsa and (riavviata or self.ctl.last_status.get("state") == "Alarm"):
+            # 0.23.17 (Stefano Modena, Falcon A1 Pro, rapporto 9317): finecorsa toccato durante la calibrazione
+            tx, ty = self.profile.travel()
+            if not self.incide or getattr(self, "method", "") == "photo":
+                # 0.23.18 (problema 11): «Controlla», allineamento e foto a mosaico non incidono dischi
                 raise RuntimeError(tr(
                     "la testa ha toccato un finecorsa (allarme 1). Di solito vuol dire che l'area di lavoro del profilo "
                     "({0:g} × {1:g} mm) è più grande della corsa vera della macchina. Controlla l'area nella scheda "
-                    "Macchina, poi sblocca, fai l'homing e rifai la calibrazione da capo: i dischi incisi finora non "
-                    "valgono", tx, ty))
+                    "Macchina, poi sblocca, fai l'homing e riprova", tx, ty))
+            raise RuntimeError(tr(
+                "la testa ha toccato un finecorsa (allarme 1). Di solito vuol dire che l'area di lavoro del profilo "
+                "({0:g} × {1:g} mm) è più grande della corsa vera della macchina. Controlla l'area nella scheda "
+                "Macchina, poi sblocca, fai l'homing e rifai la calibrazione da capo: i dischi incisi finora non "
+                "valgono", tx, ty))
+        if self.ctl.last_status.get("state") == "Alarm":
             raise RuntimeError(tr("la macchina è in allarme: sblocca o fai l'homing e riprova"))
 
     def _wait_idle(self, timeout=60):
@@ -1384,7 +1424,9 @@ class AutoCam(QObject):
         if self.method == "photo":  # 0.17.5: solo la foto dei dischi già incisi, per metterli a mano
             try:
                 self._check()
-                park = tuple(self.park_hint) if self.park_hint else self._park()[0]
+                # 0.23.18 (riesame della F, problema 9): il parcheggio salvato può venire da un'altra area (o da un
+                # altro profilo): ci si va solo dentro la zona sicura di adesso
+                park = self._sicuro(*self.park_hint) if self.park_hint else self._park()[0]
                 self.progress.emit(0, 1, tr("Sposto la testa fuori dall'inquadratura e faccio la foto…"))
                 self._goto_bed(*park)
                 self._wait_idle()
@@ -1492,6 +1534,14 @@ class AutoCam(QObject):
         mx, my = self.profile.to_machine(x, y)
         self.ctl.goto_machine(mx, my, 6000)
 
+    def _sicuro(self, x, y):
+        """Il punto più vicino a (x, y) dentro la zona sicura delle calibrazioni (head_camera.safe_box: margine dai
+        bordi, corsa che la scheda accetta, area di targa del modello). Per i parcheggi: lì la posizione esatta non
+        entra in nessuna misura."""
+        from . import head_camera as hc
+
+        return hc.clamp_safe(self.profile, float(x), float(y), self.ctl)
+
     def _spot_at(self, x, y, pct):
         self._goto_bed(x, y)
         self._wait_idle()
@@ -1571,6 +1621,7 @@ class AutoCam(QObject):
         m = 15.0  # non troppo vicino ai bordi: alcune schede hanno una corsa reale un po' più corta del piano
         cands = [(m, m), (bx - m, m), (bx / 2, m), (m, by - m), (bx - m, by - m), (bx / 2, by - m),
                  (m, by / 2), (bx - m, by / 2)]
+        cands = [self._sicuro(x, y) for x, y in cands]  # 0.23.18: mai fuori dalla zona sicura (di solito non cambia)
         shots = []
         for i, (x, y) in enumerate(cands):
             self._check()
@@ -1629,6 +1680,9 @@ class AutoCam(QObject):
             except (RuntimeError, TypeError):
                 pass
         if not result.get("ok"):
+            # 0.23.18 (riesame della F, problema 6): se il disco si è fermato per un finecorsa toccato adesso, la
+            # spiegazione giusta è quella dell'area (la dà _check), non «lavoro interrotto dall'allarme 1»
+            self._check()
             raise RuntimeError(result.get("msg", "incisione interrotta"))
         self._wait_idle()
 

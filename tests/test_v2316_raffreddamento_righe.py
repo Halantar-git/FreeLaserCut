@@ -103,6 +103,18 @@ check("B3 pause spente, nessun lavoro, tempo non noto: 0",
       GrblController.cool_left(types.SimpleNamespace(_cool=None, job_clock=None, job_time_left=lambda: None), 999)
       == (0, 0.0) and GrblController.cool_left(c0, None) == (0, 0.0))
 
+# 0.23.18: quello che resta della pausa in corso (per l'ora della fine)
+_m = time.monotonic()
+pl = GrblController.cool_pause_left
+c_pausa = types.SimpleNamespace(_cool={"paused": {"t_end": _m + 300.0}})
+check("B4 pausa in corso con 5 min davanti: ne restano circa 300 s", 299.0 <= pl(c_pausa) <= 300.0, pl(c_pausa))
+check("B5 pausa scaduta che aspetta Riprendi, nessuna pausa, pause spente: 0",
+      pl(types.SimpleNamespace(_cool={"paused": {"t_end": _m - 50.0}})) == 0.0
+      and pl(types.SimpleNamespace(_cool={"paused": None})) == 0.0 and pl(types.SimpleNamespace(_cool=None)) == 0.0)
+check("B6 dati della pausa rovinati: 0, nessun errore",
+      pl(types.SimpleNamespace(_cool={"paused": {"t_end": None}})) == 0.0
+      and pl(types.SimpleNamespace(_cool={"paused": {"for_s": 3}})) == 0.0)
+
 # ============================================================ A e C. finestra vera
 from freelasercut.ui import main_window  # noqa: E402
 
@@ -184,6 +196,20 @@ ctl.cool_left = lambda rest=None: (0, 0.0)
 if UI == "banco" and tl is not None:
     tl.tick()
     check("C2 senza pause che restano niente «+ pause»", "pause" not in tl.eta.text(), tl.eta.text())
+    # 0.23.18 (avanzo della 0.23.16): durante una pausa in corso l'ora della fine conta quello che ne resta
+    ctl.cool_pause_left = lambda: 1800.0
+    tl.tick()
+    t_dopo = time.time()
+    possibili = {time.strftime("%H:%M", time.localtime(t_dopo + d + 3600 + 1800)) for d in (-1, 0)}
+    check("C3 Banco: in pausa con 30 min davanti, «finisce verso le» li conta", any(x in tl.eta.text()
+          for x in possibili) and "pause" not in tl.eta.text(), (tl.eta.text(), possibili))
+    ctl.cool_left = lambda rest=None: (1, 600.0)
+    tl.tick()
+    possibili = {time.strftime("%H:%M", time.localtime(time.time() + d + 3600 + 1800 + 600)) for d in (-1, 0)}
+    check("C4 Banco: pausa in corso più una che verrà: contate tutte e due, «+ 1 pause» per quella che verrà",
+          any(x in tl.eta.text() for x in possibili) and "(+ 1 pause)" in tl.eta.text(), tl.eta.text())
+    del ctl.cool_pause_left
+    ctl.cool_left = lambda rest=None: (0, 0.0)
 else:
     w.laser._show_eta()
     check("C2 senza pause che restano niente «+ pause»", "pause" not in w.laser.eta.text(), w.laser.eta.text())
@@ -217,6 +243,13 @@ finally:
 check("X2 guasto «durante una pausa le prossime non si contano»: la simulazione se ne accorge",
       r != (passo_passo(600.0, 0.0, 600.0, 3600.0, paused=True), passo_passo(600.0, 0.0, 600.0, 3600.0,
                                                                               paused=True) * 60.0))
+vero_pl = GrblController.cool_pause_left
+GrblController.cool_pause_left = lambda self: 0.0
+try:
+    r = GrblController.cool_pause_left(c_pausa)
+finally:
+    GrblController.cool_pause_left = vero_pl
+check("X3 guasto «resto della pausa non contato»: B4 se ne accorge", not (299.0 <= r <= 300.0), r)
 ok = sum(results)
 print(f"\n[{UI}] {ok}/{len(results)} superati")
 esci(0 if ok == len(results) else 1)

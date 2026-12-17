@@ -340,6 +340,16 @@ class CostiDialog(QDialog):
             self.mat.setEditText(p["materiale"])
             self.prezzo.setValue(p["prezzo_materiale"])
             self.unita.setCurrentIndex(max(0, self.unita.findData(p["unita"])))
+            self.mat_suggerito = ""
+            if not p["materiale"]:  # 0.23.18: il materiale che i livelli ricordano, con il prezzo già usato per lui
+                sug = costi.materiale_dai_livelli(self._doc.used_layers()) if hasattr(self._doc, "used_layers") else ""
+                if sug:
+                    self.mat_suggerito = sug
+                    self.mat.setEditText(sug)
+                    old = self.arch.materiale(sug)
+                    if old:
+                        self.prezzo.setValue(old["prezzo"])
+                        self.unita.setCurrentIndex(max(0, self.unita.findData(old["unita"])))
             self.sup.setCurrentIndex(max(0, self.sup.findData(p["superficie"])))
             self.margine.setValue(p["margine_mm"])
             self.area.setValue(p["area_m2"])
@@ -795,6 +805,8 @@ def apri(win):
 
     if getattr(win, "costi", None) is None:
         win.costi = costi.Archivio(config_dir())
+    else:
+        win.costi.aggiorna_da_file()  # un'altra finestra di FLC può aver salvato prezzi o macchine nel frattempo
     dlg = CostiDialog(win, win.costi)
     dlg.setModal(False)
     dlg.setAttribute(Qt.WA_DeleteOnClose)
