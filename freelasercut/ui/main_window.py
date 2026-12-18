@@ -802,7 +802,7 @@ class MainWindow(QMainWindow):
                                        ("rect", tr("Rettangolo"), "rect", "R"),
                                        ("ellipse", tr("Ellisse e cerchio"), "ellipse", "E"),
                                        ("polygon", tr("Poligono"), "polygon", "P"), ("star", tr("Stella"), "star", "S"),
-                                       ("special", "Forme: frecce, cuore, scudo, medaglia, ingranaggio…", "shapes", "F"),
+                                       ("special", tr("Forme: frecce, cuore, scudo, medaglia, ingranaggio…"), "shapes", "F"),
                                        ("text", tr("Testo"), "text", "T"), ("measure", tr("Misura"), "measure", "M"),
                                        ("position", tr("Posiziona laser (clic = la testa va lì)"), "position", "Q")):
             a = QAction(style.icon(icon), label, self)
