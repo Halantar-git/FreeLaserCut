@@ -2,7 +2,7 @@
 
 # FreeLaserCut (FLC)
 
-> - **Interface languages:** English · Italiano · Español · Français · Português · Deutsch · Polski — *Settings → Language*.
+> - **Interface languages:** English · Italiano · Español · Français · Português · Deutsch · Polski · Русский — *Settings → Language*.
 > - **Video tutorials:** [YouTube · Free Laser Cut](https://www.youtube.com/@FreeLaserCut)
 > - **Website:** https://fringuello79.github.io/FreeLaserCut/ · **Nesting** (Arrange → Optimize space, Alt+N) · ready-made profiles for Longer, Ortur, xTool, Atomstack, Sculpfun, Creality Falcon, Two Trees, Comgrow and any GRBL laser.
 > - **Two interfaces:** *Workbench* (full-screen bed, command search, radial menu, second-monitor aware) or *Classic* — *Settings → Interface*.
@@ -67,7 +67,7 @@ Apri il .dmg e trascina **FreeLaserCut** in **Applicazioni**. Il programma non �
 
 ## Lingua
 
-Al primo avvio FreeLaserCut usa la lingua di Windows se è tra inglese, italiano, spagnolo, francese, portoghese, tedesco e polacco (dalla 0.23.18, traduzione di pawliklk-cmyk), altrimenti l'inglese. Si cambia da **Impostazioni → Lingua / Language** (anche Visualizza → Lingua nella Classica): la nuova lingua vale dal riavvio, che il programma propone subito. I testi sono in `freelasercut/locale/<lingua>.json` (chiave = testo italiano nel codice): correzioni e nuove lingue sono benvenute. Dalla 0.23.5 anche le schede della guida "?" sono tradotte in tutte le lingue.
+Al primo avvio FreeLaserCut usa la lingua di Windows se è tra inglese, italiano, spagnolo, francese, portoghese, tedesco, polacco e russo (dalla 0.23.18, traduzioni di pawliklk-cmyk e Halantar-git), altrimenti l'inglese. Si cambia da **Impostazioni → Lingua / Language** (anche Visualizza → Lingua nella Classica): la nuova lingua vale dal riavvio, che il programma propone subito. I testi sono in `freelasercut/locale/<lingua>.json` (chiave = testo italiano nel codice): correzioni e nuove lingue sono benvenute. Dalla 0.23.5 anche le schede della guida "?" sono tradotte in tutte le lingue.
 
 ## Avvio dal codice sorgente (Windows)
 

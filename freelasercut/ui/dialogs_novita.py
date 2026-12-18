@@ -56,7 +56,7 @@ def data_in_lettere(data, lingua=None):
         return ""
     lingua = lingua or i18n.language()
     loc = QLocale({"it": QLocale.Italian, "en": QLocale.English, "es": QLocale.Spanish, "fr": QLocale.French,
-                   "pt": QLocale.Portuguese, "de": QLocale.German, "pl": QLocale.Polish}.get(lingua, QLocale.English))
+                   "pt": QLocale.Portuguese, "de": QLocale.German, "pl": QLocale.Polish, "ru": QLocale.Russian}.get(lingua, QLocale.English))
     return loc.toString(QDate(data.year, data.month, data.day), "d. MMMM yyyy" if lingua == "de" else "d MMMM yyyy")
 
 

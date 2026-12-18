@@ -92,7 +92,7 @@ class TextPathDialog(QDialog):
             # caratteri veri le coppie strette («VA») bastano a spostare di qualche centesimo anche su una curva
             # larga: un avviso per uno spostamento che non si vede confonde, e «0,0 mm» non deve comparire mai
             num = f"{info['spinta']:.1f}"
-            if language() in ("it", "es", "fr", "pt", "de", "pl"):
+            if language() in ("it", "es", "fr", "pt", "de", "pl", "ru"):
                 num = num.replace(".", ",")
             self.fit.setText(tr("Lettere allontanate di {0} mm in tutto lungo la curva, perché non si tocchino", num))
             self.fit.setStyleSheet("")
