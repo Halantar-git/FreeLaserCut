@@ -1,5 +1,5 @@
 # FreeLaserCut — © 2026 fringuello79 — GPL-3.0-or-later
-"""Lingue dell'interfaccia: inglese, italiano, spagnolo, francese, portoghese.
+"""Lingue dell'interfaccia: inglese, italiano, spagnolo, francese, portoghese, tedesco, polacco, russo.
 
 I testi nel codice sono scritti in italiano e passano da tr(). I cataloghi in freelasercut/locale/<lingua>.json
 associano a ogni testo italiano la traduzione; se una traduzione manca si usa l'inglese, poi l'italiano.
@@ -19,6 +19,7 @@ LANGUAGES = {  # codice: nome nella propria lingua
     "pt": "Português",
     "de": "Deutsch",  # 0.23.5 (traduzione di PeterZ)
     "pl": "Polski",  # 0.23.18 (traduzione di pawliklk-cmyk)
+    "ru": "Русский",
 }
 DEFAULT = "en"
 QT_FILES = {"pt": "pt_BR"}  # Qt ha solo il portoghese brasiliano per i pulsanti standard
